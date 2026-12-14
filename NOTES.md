@@ -349,11 +349,38 @@ before a release in the app repository.
 
 ## Badge protocol
 
-Not used yet.
+The tanmatsu MCP server: `badge_claim` with `sd_folders` `/sd/halflife`,
+`appfs_install`, `app_start`, `badge_release`. Ask the human before each
+badgelink command. The game data on the card is written from the card
+reader, not over badgelink (about 900 MB).
 
 ## Builds
 
-None on the badge.
+### Build 1 (3764499, 2026-12-14): first badge build, not yet run
+
+What it is:
+
+- Xash3D FWGS f31b8c3 and hlsdk-portable b562490 as unmodified
+  submodules; `components/xash3d/upstream.cmake` copies the parts the
+  build compiles into `build/tanmatsu/upstream/` and applies `patches/`.
+- The five libraries (ref_soft, filesystem_stdio, menu, server, client)
+  are linked in the way upstream's static build (`scripts/waifulib/
+  xshlib.py`) does: each one is a static library with a table of its
+  exports, merged with `ld -r --whole-archive`, then `objcopy -G
+  lib_<name>_exports -R .group`. The result goes into the component's
+  archive as an object, so `linker.lf` moves its `.bss` to PSRAM.
+- No network: the engine compiles against lwIP's socket headers and runs
+  with `-noip -noip6`. Voice chat (Opus) and the MP3/Ogg codecs are
+  stubs (`port/hl_voice.c`, `port/hl_codecs.c`). Half-Life's music is MP3,
+  so there is no music yet.
+- Packages share their file handle on ESP-IDF (patch 0008): newlib has no
+  `dup()`, and `XASH_REDUCE_FD` reopens the pak for every file.
+- SD mounted with 32 open files (the engine keeps every WAD open).
+- `SPIRAM_MALLOC_ALWAYSINTERNAL=128`, as in tanmatsu-quake2.
+
+Sizes: `application.bin` 2,976,080 bytes (46 of 50 AppFS pages).
+`.flash.text` 2,266,992, `.flash.rodata` 556,568, `.ext_ram.bss`
+6,114,328 (5.83 MiB), `.dram0.bss` 20,824.
 
 ## Lessons for the skill
 
@@ -384,3 +411,32 @@ None on the badge.
 - Xash3D FWGS `ref_soft` keeps every texture as 16-bit with 4 mips; model
   skins alone took 4.75 MB on c4a2. Source: `ref/soft/r_image.c:250-260`.
   Badge: no. Belongs: storage-memory.md.
+- On riscv32-esp-elf, `int32_t` and `uint32_t` are `long`. C++ that
+  passes an `int32_t*` to an `int*` parameter, or calls an overload set
+  with `int` and `long` members, fails there and nowhere else (Xash's
+  mainui: `BaseFontBackend.cpp`, miniutl `fmtstr.h`). Source:
+  `patches/xash3d-fwgs/0007-mainui-int32-is-long.patch`. Badge: no
+  (build). Belongs: scaffold/toolchain.md.
+- A plain `add_library()` target inside an IDF component gets IDF's
+  global defines (`ESP_PLATFORM`) and include directories: no need to
+  add them by hand. Source: `components/xash3d/CMakeLists.txt`,
+  `xash_static_lib()`. Badge: no. Belongs: scaffold/toolchain.md.
+- Static libraries made with `ld -r` and `objcopy -G` (symbols made
+  local) must also lose their COMDAT groups (`objcopy -R .group`).
+  Otherwise the final link keeps one library's copy of an inline C++
+  function and drops the other's: "defined in discarded section". Source:
+  `components/xash3d/CMakeLists.txt`, build 1. Badge: no. Belongs:
+  scaffold/toolchain.md.
+- Patches applied at configure time must be `CMAKE_CONFIGURE_DEPENDS`,
+  and the copy's stamp must name the list of copied parts; otherwise a
+  new patch or part does not reach the build until the build folder is
+  deleted. Source: `components/xash3d/upstream.cmake`. Badge: no.
+  Belongs: scaffold/patching.md.
+- Xash3D FWGS's `XASH_NO_NETWORK` stub (`engine/platform/stub/net_stub.h`)
+  no longer compiles: it redefines `struct timeval` and has no IPv6 or
+  `sockaddr_storage`, which `net_ws_private.h` and `cl_steam.c` use. Use
+  the real lwIP headers and `-noip -noip6` instead. Source: build 1.
+  Badge: no. Belongs: choosing.md or other-ports.md (Xash3D entry).
+- hlsdk-portable's freevgui uses `dynamic_cast`: the client library needs
+  `-frtti` and `CONFIG_COMPILER_CXX_RTTI=y`. Source: build 1. Badge: no.
+  Belongs: scaffold/toolchain.md.
