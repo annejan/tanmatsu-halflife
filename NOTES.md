@@ -553,6 +553,23 @@ change (old level's models stay until the new level is loaded). Patch
   at 2.53 s (9.41). c2a1 client connected at 16.5 s with about 1 s of reads:
   the rest is CPU.
 
+### Builds 19 and 20 (2026-12-14): profiling the c2a1 load
+
+- Build 19 (ddb9b17): tpk_profiler on the engine task when
+  /sd/halflife/profile.on is not empty; profile.bin on leaving.
+  tools/profile_ovl.py resolves against the app and valve.ovl.elf.
+  Unattended c2a1 run: level loaded 6.19 s, client connected 13.68 s.
+  In the first 20 s, 30% of samples were CL_ParseClientData's
+  dropped-frame loop (cl_parse.c:1023-1025): after a connect the gap
+  between sequences is millions, each step a double compare in ROM.
+  In play, TriTexCoord2f in double took about 8%.
+- Build 20 (5424660, patch 0022): the loop starts at most
+  CL_UPDATE_BACKUP sequences back (same result); TriTexCoord2f in float
+  (XASH_SOFT_FLOAT_TEXCOORD). Same run: level loaded 6.20 s, client
+  connected 5.34 s (13.68), about 8 fps in c2a1. The ROM samples left
+  (17%) are spread: SinCos, vsnprintf, the mixer, Mod_FindModelOrigin,
+  FS_Search_PAK, each 1-2%.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -656,3 +673,9 @@ change (old level's models stay until the new level is loaded). Patch
   valve.rc), put on the card for the run and emptied after it. Source:
   NOTES.md, builds 17 and 18. Badge: yes. Belongs: tanmatsu
   references/unattended.md.
+- Samples in the P4's ROM (0x4fc0xxxx) have no names in any ELF, and the
+  nearest ROM linker-script symbol is misleading (usb_dw_ctrl_deinit for
+  the soft double helpers). Group them by the first app function on the
+  sampled stack instead: in Half-Life that found 30% of a level load in
+  one loop of double compares. Source: NOTES.md, builds 19 and 20;
+  tools/profile_ovl.py. Badge: yes. Belongs: diagnostics.md, "Profiler".
