@@ -61,6 +61,12 @@ typedef struct {
 void hl_fastread_init(void);
 void hl_fastread_stats(hl_fastread_stats_t* stats);
 
+// open() and stat() through port/hl_cwd.c: calls and time spent.
+typedef struct {
+    uint32_t open_calls, open_ms, stat_calls, stat_ms;
+} hl_open_stats_t;
+void hl_open_stats(hl_open_stats_t* stats);
+
 #ifdef __cplusplus
 }
 #endif

@@ -22,11 +22,27 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "hl_port.h"
 #include "tpk_crashlog.h"
 
 #define CWD_MAX 256
 
 static char cwd[CWD_MAX] = "/";
+
+// Counters for the heartbeat (hl_open_stats); an open slower than
+// SLOW_OPEN_US is logged with its path.
+#define SLOW_OPEN_US 20000
+static uint32_t open_calls, stat_calls;
+static int64_t  open_us, stat_us;
+
+void hl_open_stats(hl_open_stats_t* s) {
+    s->open_calls = open_calls;
+    s->open_ms    = (uint32_t)(open_us / 1000);
+    s->stat_calls = stat_calls;
+    s->stat_ms    = (uint32_t)(stat_us / 1000);
+}
 
 // The path to give the VFS: `path` itself when it is absolute, otherwise
 // the current directory and `path` joined in `buf`, without "./" parts.
@@ -72,7 +88,15 @@ int __wrap_open(const char* path, int flags, ...) {
     }
     tpk_crashlog_progress();
     RESOLVE(p, path);
-    return __real_open(p, flags, mode);
+    const int64_t start = esp_timer_get_time();
+    const int     fd    = __real_open(p, flags, mode);
+    const int64_t took  = esp_timer_get_time() - start;
+    open_calls++;
+    open_us += took;
+    if (took > SLOW_OPEN_US) {
+        ESP_LOGI("halflife", "slow open: %s, %lld ms", p, (long long)(took / 1000));
+    }
+    return fd;
 }
 
 FILE* __real_fopen(const char* path, const char* mode);
@@ -90,7 +114,11 @@ int __real_stat(const char* path, struct stat* st);
 int __wrap_stat(const char* path, struct stat* st) {
     tpk_crashlog_progress();
     RESOLVE(p, path);
-    return __real_stat(p, st);
+    const int64_t start = esp_timer_get_time();
+    const int     rc    = __real_stat(p, st);
+    stat_calls++;
+    stat_us += esp_timer_get_time() - start;
+    return rc;
 }
 
 int __real_mkdir(const char* path, mode_t mode);

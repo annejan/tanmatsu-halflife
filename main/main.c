@@ -198,6 +198,10 @@ static void heartbeat(void) {
                  (unsigned long)io.read_calls, (unsigned long)io.read_bounced, (unsigned long)io.read_kb,
                  (unsigned long)io.read_ms, (unsigned long)io.cache_hits, (unsigned long)io.cache_misses,
                  (unsigned long)io.cache_bypass);
+        hl_open_stats_t op;
+        hl_open_stats(&op);
+        ESP_LOGI(TAG, "opens: %lu in %lu ms; stats: %lu in %lu ms", (unsigned long)op.open_calls,
+                 (unsigned long)op.open_ms, (unsigned long)op.stat_calls, (unsigned long)op.stat_ms);
         last_frames = frames;
         last_shown  = shown.presented;
         last_us     = now;
