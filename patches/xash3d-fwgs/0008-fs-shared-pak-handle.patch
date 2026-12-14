@@ -1,0 +1,54 @@
+diff --git a/filesystem/filesystem_internal.h b/filesystem/filesystem_internal.h
+index 0de5a39..3721d09 100644
+--- a/filesystem/filesystem_internal.h
++++ b/filesystem/filesystem_internal.h
+@@ -42,6 +42,7 @@ typedef struct android_assets_s android_assets_t;
+ 
+ #define FILE_BUFF_SIZE (2048)
+ #define FILE_DEFLATED BIT( 0 )
++#define FILE_SHARED_HANDLE BIT( 1 ) // the package's own handle, not closed with the file
+ 
+ typedef struct ztoolkit_s
+ {
+diff --git a/filesystem/io.c b/filesystem/io.c
+index d30047f..3b0aa9e 100644
+--- a/filesystem/io.c
++++ b/filesystem/io.c
+@@ -129,7 +129,7 @@ int FS_Close( file_t *file )
+ 
+ 	FS_BackupFileName( file, NULL, 0 );
+ 
+-	if( file->handle >= 0 )
++	if( file->handle >= 0 && !FBitSet( file->flags, FILE_SHARED_HANDLE ))
+ 	{
+ 		if( close( file->handle ))
+ 			return EOF;
+diff --git a/filesystem/sys.c b/filesystem/sys.c
+index b490cfa..5978208 100644
+--- a/filesystem/sys.c
++++ b/filesystem/sys.c
+@@ -448,7 +448,13 @@ file_t *FS_OpenHandle( searchpath_t *searchpath, int handle, fs_offset_t offset,
+ 	file->backup_options = O_RDONLY|O_BINARY;
+ 	file->handle = -1;
+ #else // !XASH_REDUCE_FD
+-#ifdef HAVE_DUP
++#if XASH_ESPIDF
++	// ESP-IDF has no dup(), and an open on FAT costs tens of milliseconds:
++	// share the package's handle. Every read seeks to its own position
++	// first (io.c), and packages are only read.
++	file->handle = handle;
++	SetBits( file->flags, FILE_SHARED_HANDLE );
++#elif defined( HAVE_DUP )
+ 	file->handle = dup( handle );
+ #else // !HAVE_DUP
+ 	file->handle = open( searchpath->filename, O_RDONLY|O_BINARY );
+@@ -463,7 +469,8 @@ file_t *FS_OpenHandle( searchpath_t *searchpath, int handle, fs_offset_t offset,
+ 
+ 	if( lseek( file->handle, offset, SEEK_SET ) == -1 )
+ 	{
+-		close( file->handle );
++		if( !FBitSet( file->flags, FILE_SHARED_HANDLE ))
++			close( file->handle );
+ 		Mem_Free( file );
+ 		return NULL;
+ 	}

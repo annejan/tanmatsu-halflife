@@ -1,0 +1,21 @@
+diff --git a/public/build.h b/public/build.h
+index 5f4d861..e5fb470 100644
+--- a/public/build.h
++++ b/public/build.h
+@@ -66,6 +66,7 @@ Then you can use another oneliner to query all variables:
+ #undef XASH_FREEBSD
+ #undef XASH_HAIKU
+ #undef XASH_HURD
++#undef XASH_ESPIDF
+ #undef XASH_IOS
+ #undef XASH_IRIX
+ #undef XASH_JS
+@@ -146,6 +147,8 @@ Then you can use another oneliner to query all variables:
+ 		#define XASH_EMSCRIPTEN 1
+ 	#elif defined __gnu_hurd__
+ 		#define XASH_HURD 1
++	#elif defined ESP_PLATFORM // Espressif's ESP-IDF on FreeRTOS, newlib's POSIX layer
++		#define XASH_ESPIDF 1
+ 	#else
+ 		#error
+ 	#endif

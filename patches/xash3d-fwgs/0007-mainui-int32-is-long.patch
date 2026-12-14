@@ -1,0 +1,33 @@
+diff --git a/3rdparty/mainui/font/BaseFontBackend.cpp b/3rdparty/mainui/font/BaseFontBackend.cpp
+index abf987c..e7fcdd4 100644
+--- a/3rdparty/mainui/font/BaseFontBackend.cpp
++++ b/3rdparty/mainui/font/BaseFontBackend.cpp
+@@ -750,7 +750,12 @@ void CBaseFont::SaveToCache( const char *filename, charRange_t *range, size_t ra
+ 
+ 
+ 			ch.ch = range[i].Character( j );
+-			GetCharABCWidths( ch.ch, ch.a, ch.b, ch.c );
++			// int32_t is long on some targets (riscv32-esp-elf): no int & to it
++			int a, b, c;
++			GetCharABCWidths( ch.ch, a, b, c );
++			ch.a = a;
++			ch.b = b;
++			ch.c = c;
+ 
+ 			glyph_t glyph( ch.ch );
+ 			int idx = m_glyphs.Find( glyph );
+diff --git a/3rdparty/mainui/miniutl/fmtstr.h b/3rdparty/mainui/miniutl/fmtstr.h
+index cfdccdc..05d72f1 100644
+--- a/3rdparty/mainui/miniutl/fmtstr.h
++++ b/3rdparty/mainui/miniutl/fmtstr.h
+@@ -66,6 +66,10 @@ public:
+ 	explicit CNumStr( uint16_t un16 ) { SetUint16( un16 ); }
+ 	explicit CNumStr( int32_t n32 )   { SetInt32( n32 ); }
+ 	explicit CNumStr( uint32_t un32 ) { SetUint32( un32 ); }
++#if defined( ESP_PLATFORM ) // int32_t is long there, so int and unsigned int need their own
++	explicit CNumStr( int n )          { SetInt32( n ); }
++	explicit CNumStr( unsigned int un ) { SetUint32( un ); }
++#endif
+ 	explicit CNumStr( int64_t n64 )   { SetInt64( n64 ); }
+ 	explicit CNumStr( uint64_t un64 ) { SetUint64( un64 ); }
+ 	explicit CNumStr( double f )      { SetDouble( f ); }

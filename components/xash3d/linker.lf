@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The engine's and the static libraries' zero-initialised arrays (about 6 MB:
+# NOTES.md, "Patched, third round") go to PSRAM. The port's files keep
+# theirs in internal RAM.
+
+[scheme:hl_extram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:xash3d]
+archive: libxash3d.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (hl_extram_bss)
+        hl_input (default)
+        hl_libc (default)
+        hl_sound (default)
+        hl_sys (default)
+        hl_vid (default)
+        hl_voice (default)

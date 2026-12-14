@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: 2020 mittorn
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Keys and mouse for Xash3D FWGS on the Tanmatsu.
+//
+// The BSP reports PC set 1 scancodes, with 0xe0 in a second byte for the
+// grey keys, as the engine's DOS backend reads them from the keyboard
+// controller: its table (engine/platform/dos/in_dos.c, scantokey) gives the
+// engine's key numbers. A USB keyboard sends the same events.
+//
+// The badge has F1 to F6 only, and no Page Up, Page Down, Home, End or
+// Delete. With Fn held:
+//   F1 to F6        F7 to F12
+//   up, down        Page Up, Page Down
+//   left, right     Home, End
+//   Backspace       Delete
+// The three space bars are all Space. The volume keys change the speaker
+// volume; the power button leaves the game. A USB mouse moves the view; its
+// buttons are the engine's mouse buttons.
+//
+// The BSP's queue has 32 places and what does not fit is lost; the engine
+// does not look while it loads a map. A task takes the events at once and
+// keeps them in a larger queue (tanmatsu-dethrace port/dr_input.c, which has
+// it from tanmatsu-shadowwarrior).
+
+#include "platform/platform.h"
+#include "input.h"
+#include "client.h"
+
+#include <stdatomic.h>
+
+#include "badge_hid_host.h"
+#include "bsp/input.h"
+#include "bsp/power.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "hl_port.h"
+#include "tpk_audio.h"
+
+static const char TAG[] = "hl-input";
+
+// PC set 1 to the engine's keys (in_dos.c, scantokey)
+static const uint8_t set1_keys[128] = {
+    0,         K_ESCAPE, '1',       '2',  '3',  '4',  '5',  '6',  '7',  '8',  '9',         '0',  '-',  '=',  K_BACKSPACE, K_TAB,
+    'q',       'w',      'e',       'r',  't',  'y',  'u',  'i',  'o',  'p',  '[',         ']',  K_ENTER, K_CTRL, 'a', 's',
+    'd',       'f',      'g',       'h',  'j',  'k',  'l',  ';',  '\'', '`',  K_SHIFT,     '\\', 'z',  'x',  'c',         'v',
+    'b',       'n',      'm',       ',',  '.',  '/',  K_SHIFT, K_KP_MUL, K_ALT, K_SPACE, K_CAPSLOCK, K_F1, K_F2, K_F3, K_F4, K_F5,
+    K_F6,      K_F7,     K_F8,      K_F9, K_F10, 0,   0,    K_KP_HOME, K_KP_UPARROW, K_KP_PGUP, K_KP_MINUS, K_KP_LEFTARROW, K_KP_5, K_KP_RIGHTARROW, K_KP_PLUS, K_KP_END,
+    K_KP_DOWNARROW, K_KP_PGDN, K_KP_INS, K_KP_DEL, 0, 0, 0, K_F11, K_F12, 0, 0, 0, 0, 0, 0, 0,
+};
+
+static int grey_key(uint32_t code) {
+    switch (code) {
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_UP:      return K_UPARROW;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_DOWN:    return K_DOWNARROW;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_LEFT:    return K_LEFTARROW;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_RIGHT:   return K_RIGHTARROW;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_HOME:    return K_HOME;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_END:     return K_END;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_PGUP:    return K_PGUP;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_PGDN:    return K_PGDN;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_INSERT:  return K_INS;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_DEL:     return K_DEL;
+        case BSP_INPUT_SCANCODE_ESCAPED_RCTRL:        return K_CTRL;
+        case BSP_INPUT_SCANCODE_ESCAPED_RALT:         return K_ALT;
+        case BSP_INPUT_SCANCODE_ESCAPED_KPENTER:      return K_KP_ENTER;
+        case BSP_INPUT_SCANCODE_ESCAPED_GREY_KPSLASH: return K_KP_SLASH;
+        case BSP_INPUT_SCANCODE_ESCAPED_LEFTMETA:
+        case BSP_INPUT_SCANCODE_ESCAPED_RIGHTMETA:    return K_WIN;
+        default:                                      return 0;
+    }
+}
+
+static int fn_key(int key) {
+    if (key >= K_F1 && key <= K_F6) {
+        return key + (K_F7 - K_F1);
+    }
+    switch (key) {
+        case K_UPARROW:    return K_PGUP;
+        case K_DOWNARROW:  return K_PGDN;
+        case K_LEFTARROW:  return K_HOME;
+        case K_RIGHTARROW: return K_END;
+        case K_BACKSPACE:  return K_DEL;
+        default:           return key;
+    }
+}
+
+static QueueHandle_t bsp_queue, game_queue;
+static TaskHandle_t  drain_handle;
+static atomic_bool   events_lost;
+static atomic_bool   stopping;
+
+static bool    fn_held;
+static uint8_t badge_spaces;    // the badge's three space bars, one bit each
+static bool    usb_space_down;  // a USB keyboard's space bar
+static int     sent_set1[128];  // the key each held set 1 key was sent as (Fn)
+static bool    text_input;
+
+static void drain_task(void* arg) {
+    (void)arg;
+    bsp_input_event_t event;
+    while (!atomic_load(&stopping)) {
+        if (xQueueReceive(bsp_queue, &event, pdMS_TO_TICKS(100)) != pdTRUE) {
+            continue;
+        }
+        if (event.type == INPUT_EVENT_TYPE_ACTION) {
+            // Here, not on the engine's task: it must also work while a map
+            // loads or the engine hangs.
+            if (event.args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event.args_action.state) {
+                hl_leave();
+            }
+            continue;
+        }
+        if (event.type == INPUT_EVENT_TYPE_NONE) {
+            continue;
+        }
+        if (xQueueSend(game_queue, &event, 0) != pdTRUE) {
+            atomic_store(&events_lost, true);
+        }
+    }
+    drain_handle = NULL;
+    vTaskDelete(NULL);
+}
+
+void hl_input_start(void) {
+    if (game_queue != NULL) {
+        return;
+    }
+    if (bsp_input_get_queue(&bsp_queue) != ESP_OK || bsp_queue == NULL) {
+        ESP_LOGE(TAG, "No input queue");
+        return;
+    }
+    game_queue = xQueueCreate(128, sizeof(bsp_input_event_t));
+    if (game_queue == NULL) {
+        ESP_LOGE(TAG, "No memory for the input queue");
+        return;
+    }
+    // The key that started the app in the launcher is not for the game.
+    xQueueReset(bsp_queue);
+    xTaskCreatePinnedToCore(drain_task, "hl-input", 3072, NULL, 6, &drain_handle, 1);
+    // A USB keyboard sends its keys through the same queue; a mouse is read
+    // in Platform_MouseMove().
+    if (bsp_power_set_usb_host_boost_enabled(true) == ESP_OK && badge_hid_init(bsp_queue) != ESP_OK) {
+        ESP_LOGW(TAG, "No USB host");
+        bsp_power_set_usb_host_boost_enabled(false);
+    }
+}
+
+void hl_input_stop(void) {
+    atomic_store(&stopping, true);
+    if (xTaskGetCurrentTaskHandle() == drain_handle) {
+        return;
+    }
+    for (int i = 0; i < 30 && drain_handle != NULL; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+static void release_all(void) {
+    for (int i = 0; i < 128; i++) {
+        if (sent_set1[i]) {
+            Key_Event(sent_set1[i], false);
+            sent_set1[i] = 0;
+        }
+    }
+    if (badge_spaces || usb_space_down) {
+        Key_Event(K_SPACE, false);
+    }
+    badge_spaces   = 0;
+    usb_space_down = false;
+    fn_held        = false;
+}
+
+static void handle_scancode(uint32_t raw) {
+    const bool     release = (raw & BSP_INPUT_SCANCODE_RELEASE_MODIFIER) != 0;
+    const uint32_t code    = raw & ~(uint32_t)BSP_INPUT_SCANCODE_RELEASE_MODIFIER;
+    if (code == BSP_INPUT_SCANCODE_FN) {
+        fn_held = !release;
+        return;
+    }
+    if (code == BSP_INPUT_SCANCODE_SPACE) {
+        // The badge's space bars come as navigation events first; a USB
+        // keyboard sends only the scancode.
+        if (!release && badge_spaces == 0 && !usb_space_down) {
+            usb_space_down = true;
+            Key_Event(K_SPACE, true);
+        } else if (release && usb_space_down) {
+            usb_space_down = false;
+            Key_Event(K_SPACE, false);
+        }
+        return;
+    }
+    // A slot in sent_set1 for each key: set 1 keys at their number, grey
+    // keys at their number without the 0xe0, which set 1 does not use for
+    // the same keys.
+    int key;
+    int slot;
+    if (code >= 0xe000 && code <= 0xe0ff) {
+        key  = grey_key(code);
+        slot = code & 0x7f;
+    } else if (code < 128) {
+        key  = set1_keys[code];
+        slot = (int)code;
+    } else {
+        return;
+    }
+    if (key == 0) {
+        return;
+    }
+    if (release) {
+        if (sent_set1[slot]) {
+            Key_Event(sent_set1[slot], false);
+            sent_set1[slot] = 0;
+        }
+        return;
+    }
+    if (sent_set1[slot]) {
+        return;  // a repeat
+    }
+    if (fn_held) {
+        key = fn_key(key);
+    }
+    sent_set1[slot] = key;
+    Key_Event(key, true);
+}
+
+static void handle_navigation(const bsp_input_event_args_navigation_t* nav) {
+    switch (nav->key) {
+        case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
+        case BSP_INPUT_NAVIGATION_KEY_SPACE_M:
+        case BSP_INPUT_NAVIGATION_KEY_SPACE_R: {
+            const uint8_t bit = nav->key == BSP_INPUT_NAVIGATION_KEY_SPACE_L   ? 1
+                                : nav->key == BSP_INPUT_NAVIGATION_KEY_SPACE_M ? 2
+                                                                               : 4;
+            const bool was_down = badge_spaces != 0 || usb_space_down;
+            if (nav->state) {
+                badge_spaces |= bit;
+            } else {
+                badge_spaces &= (uint8_t)~bit;
+            }
+            const bool is_down = badge_spaces != 0 || usb_space_down;
+            if (is_down != was_down) {
+                Key_Event(K_SPACE, is_down);
+            }
+            break;
+        }
+        case BSP_INPUT_NAVIGATION_KEY_VOLUME_UP:
+        case BSP_INPUT_NAVIGATION_KEY_VOLUME_DOWN:
+            if (nav->state) {
+                const int step = nav->key == BSP_INPUT_NAVIGATION_KEY_VOLUME_UP ? 5 : -5;
+                int       vol  = tpk_audio_get_volume() + step;
+                tpk_audio_set_volume(vol < 0 ? 0 : (vol > 100 ? 100 : vol));
+            }
+            break;
+        default:
+            break;  // the other keys also arrive as scancodes
+    }
+}
+
+static void handle_keyboard(const bsp_input_event_args_keyboard_t* kb) {
+    if (!text_input) {
+        return;
+    }
+    // .utf8 is right for AltGr characters, .ascii is not (tanmatsu skill)
+    const unsigned char c = (unsigned char)(kb->utf8[0] && !kb->utf8[1] ? kb->utf8[0] : kb->ascii);
+    if (c >= 32 && c < 127) {
+        CL_CharEvent(c);
+    }
+}
+
+// The mouse's buttons as the engine's keys
+static const int mouse_keys[5] = {K_MOUSE1, K_MOUSE2, K_MOUSE3, K_MOUSE4, K_MOUSE5};
+static int       mouse_last_x, mouse_last_y, mouse_last_scroll;
+static bool      mouse_known;
+static int       mouse_dx, mouse_dy;
+
+static void poll_mouse(void) {
+    badge_hid_state_t state;
+    badge_hid_take_state(&state, true, false);
+    if (!state.mouse_seen) {
+        return;
+    }
+    if (mouse_known) {
+        mouse_dx += state.mouse_x - mouse_last_x;
+        mouse_dy += state.mouse_y - mouse_last_y;
+        for (int s = state.mouse_scroll - mouse_last_scroll; s != 0; s += s > 0 ? -1 : 1) {
+            const int key = s > 0 ? K_MWHEELUP : K_MWHEELDOWN;
+            Key_Event(key, true);
+            Key_Event(key, false);
+        }
+    }
+    mouse_known       = true;
+    mouse_last_x      = state.mouse_x;
+    mouse_last_y      = state.mouse_y;
+    mouse_last_scroll = state.mouse_scroll;
+    for (int i = 0; i < 5; i++) {
+        if (state.mouse_pressed & (1 << i)) {
+            Key_Event(mouse_keys[i], true);
+        }
+        if (state.mouse_released & (1 << i)) {
+            Key_Event(mouse_keys[i], false);
+        }
+    }
+}
+
+void Platform_RunEvents(void) {
+    if (game_queue == NULL) {
+        return;
+    }
+    if (atomic_exchange(&events_lost, false)) {
+        ESP_LOGW(TAG, "Input events lost: letting go of every key");
+        release_all();
+    }
+    bsp_input_event_t event;
+    while (xQueueReceive(game_queue, &event, 0) == pdTRUE) {
+        switch (event.type) {
+            case INPUT_EVENT_TYPE_SCANCODE:
+                handle_scancode(event.args_scancode.scancode);
+                break;
+            case INPUT_EVENT_TYPE_NAVIGATION:
+                handle_navigation(&event.args_navigation);
+                break;
+            case INPUT_EVENT_TYPE_KEYBOARD:
+                handle_keyboard(&event.args_keyboard);
+                break;
+            default:
+                break;
+        }
+    }
+    poll_mouse();
+}
+
+void Platform_MouseMove(float* x, float* y) {
+    *x       = (float)mouse_dx;
+    *y       = (float)mouse_dy;
+    mouse_dx = 0;
+    mouse_dy = 0;
+}
+
+void Platform_EnableTextInput(qboolean enable, int x, int y, int w, int h) {
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    text_input = enable;
+}

@@ -1,0 +1,9 @@
+[submodule "port-kit"]
+	path = port-kit
+	url = https://github.com/annejan/tanmatsu-port-kit
+[submodule "components/xash3d/xash3d-fwgs"]
+	path = components/xash3d/xash3d-fwgs
+	url = https://github.com/FWGS/xash3d-fwgs.git
+[submodule "components/xash3d/hlsdk-portable"]
+	path = components/xash3d/hlsdk-portable
+	url = https://github.com/FWGS/hlsdk-portable.git

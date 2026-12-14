@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Xash3D FWGS and the Half-Life game code (hlsdk-portable) for the Tanmatsu.
+#
+# Both are pinned submodules, never edited. At CMake configure time this file
+# copies the parts it compiles into the build folder and applies the patches
+# in patches/ there (upstream.cmake). sources.cmake lists the files a host
+# build compiles (tools/gen-sources.py).
+#
+# Upstream's static build (waf --static-linking) is followed: the engine is
+# this component's library; the renderer, the file system, the menu, the
+# server and the client are each compiled on their own, linked into one
+# object with "ld -r", and every symbol but their table of exports is made
+# local ("objcopy -G lib_<name>_exports"), so that names the libraries share
+# (the client and the server both have pm_shared.c) do not collide. The
+# engine finds the tables by library name (platform/misc/lib_static.c,
+# generated_library_tables.h). Each object then goes into this component's
+# archive, where linker.lf can move its .bss to PSRAM.
+
+set(requires badge-bsp esp_timer esp_app_format esp_hw_support freertos fatfs lwip
+    tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog)
+
+if(CMAKE_BUILD_EARLY_EXPANSION)
+    idf_component_register(PRIV_REQUIRES ${requires})
+    return()
+endif()
+
+include(${CMAKE_CURRENT_LIST_DIR}/upstream.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
+
+set(X ${XASH_PATCHED})
+set(H ${HLSDK_PATCHED})
+
+# ---- Settings ----
+#
+# The memory settings measured on the host (NOTES.md, "Patched, third
+# round"). The network code compiles against lwIP's sockets; the engine
+# runs with -noip -noip6 (main/main.c), so it opens none: single player
+# goes through the engine's loopback. (XASH_NO_NETWORK's stub header no
+# longer fits the engine: it has no IPv6 or sockaddr_storage.)
+set(xash_defines
+    XASH_ESPIDF_PORT=1
+    XASH_STATIC_LIBS=1
+    XASH_LOW_MEMORY=2
+    XASH_LOW_MEMORY_KEEP_SOUNDS=1
+    XASH_GAMEDIR="valve"
+    XASH_REF_SOFT_ENABLED=1
+    HISTORY_MAX=16
+    XASH_SOFT_MIPS_WORLD_ONLY=1
+    XASH_SOFT_INDEXED_SKINS=1
+    XASH_SOFT_COMPUTED_ALPHA=1
+    XASH_MEXTRASURF_SLIM=1
+    DEFAULT_MAX_EDICTS=900
+    MAX_SFX=2048
+    "XASH_SOUND_CACHE_LIMIT=(1536*1024)"
+    XASH_MINIZ=1
+    MINIZ_NO_ARCHIVE_APIS
+    "ALLOCA_H=<alloca.h>"
+    HAVE_STRNCASECMP=1
+    HAVE_STRCASECMP=1
+    HAVE_STRCASESTR=1
+    HAVE_STRCHRNUL=1
+    HAVE_STRLCPY=1
+    HAVE_STRLCAT=1
+    HAVE_STRNLEN=1
+    _GNU_SOURCE=1
+)
+set(xash_includes
+    ${X}/engine ${X}/engine/common ${X}/engine/common/imagelib ${X}/engine/common/soundlib
+    ${X}/engine/server ${X}/engine/client ${X}/engine/client/vgui ${X}/engine/platform
+    ${X}/filesystem ${X}/public ${X}/common ${X}/pm_shared
+    ${X}/3rdparty/library_suffix/include ${X}/3rdparty/MultiEmulator/include
+    ${X}/3rdparty/miniz ${X}/3rdparty/bzip2/bzip2
+)
+# Upstream code is not ours to fix: no warnings. riscv32-esp-elf's uint32_t
+# is unsigned long, so unsigned int * and uint32_t * pointers, the same
+# size, do not match (CRC32_t, dword).
+set(upstream_c_opts -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
+    -std=gnu17 -ffunction-sections -fdata-sections -fno-strict-aliasing)
+set(upstream_cxx_opts -w -fpermissive -std=gnu++17 -fno-exceptions -fno-rtti
+    -ffunction-sections -fdata-sections -fno-strict-aliasing)
+
+# hlsdk-portable's defines on a POSIX host (its wscript, EXPORT_DEFINES_LIST)
+set(hlsdk_defines
+    stricmp=strcasecmp strnicmp=strncasecmp _snprintf=snprintf _vsnprintf=vsnprintf
+    _LINUX=1 LINUX=1 CLIENT_WEAPONS=1 CROWBAR_FIX_RAPID_CROWBAR=1 SPEAKABLE_TARGETS=1
+    HAVE_STRLCPY=1 HAVE_STRLCAT=1 HISTORY_MAX=16
+)
+
+# ---- The engine: this component ----
+
+# Voice chat needs Opus: port/hl_voice.c instead. MP3, Ogg Vorbis and Ogg
+# Opus need their libraries: port/hl_codecs.c instead, for now.
+list(REMOVE_ITEM XASH_ENGINE_SRCS engine/client/sound/voice.c engine/client/soundlib/snd_mp3.c
+    engine/client/soundlib/snd_ogg_vorbis.c engine/client/soundlib/snd_ogg_opus.c
+    # where the executable is: there is no file (port/hl_sys.c)
+    engine/common/whereami.c)
+list(TRANSFORM XASH_ENGINE_SRCS PREPEND ${X}/)
+set(engine_srcs ${XASH_ENGINE_SRCS}
+    ${X}/engine/platform/misc/lib_static.c
+    ${X}/3rdparty/miniz/miniz.c
+    ${X}/3rdparty/bzip2/bzip2/blocksort.c ${X}/3rdparty/bzip2/bzip2/huffman.c
+    ${X}/3rdparty/bzip2/bzip2/crctable.c ${X}/3rdparty/bzip2/bzip2/randtable.c
+    ${X}/3rdparty/bzip2/bzip2/compress.c ${X}/3rdparty/bzip2/bzip2/decompress.c
+    ${X}/3rdparty/bzip2/bzip2/bzlib.c
+)
+set(port_srcs
+    port/hl_sys.c
+    port/hl_vid.c
+    port/hl_input.c
+    port/hl_sound.c
+    port/hl_voice.c
+    port/hl_codecs.c
+    port/hl_libc.c
+)
+
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
+idf_component_register(
+    SRCS ${engine_srcs} ${port_srcs}
+    INCLUDE_DIRS port
+    PRIV_INCLUDE_DIRS ${xash_includes} ${CMAKE_CURRENT_BINARY_DIR}/generated
+    PRIV_REQUIRES ${requires}
+    LDFRAGMENTS linker.lf
+)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
+set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")
+set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-O2;-Wno-error=incompatible-pointer-types")
+set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIONS
+    "XASH_BUILD_COMMIT=\"${XASH_COMMIT}\";XASH_BUILD_BRANCH=\"tanmatsu\";XASH_BUILD_COMMIT_DATE=\"${XASH_COMMIT_DATE}\"")
+
+# ---- The static libraries ----
+
+set(static_libs "")
+function(xash_static_lib name)
+    cmake_parse_arguments(A "" "EXPORTS" "SRCS;C_OPTIONS;CXX_OPTIONS;DEFINES;INCLUDES" ${ARGN})
+    # The table the engine looks the library's functions up in, as waf's
+    # xshlib.py writes it (link_helper.c).
+    file(STRINGS ${A_EXPORTS} exports)
+    set(helper "")
+    set(table "")
+    foreach(e ${exports})
+        string(APPEND helper "extern void ${e}(void);\n")
+        string(APPEND table "{ \"${e}\", (void *)&${e} },\n")
+    endforeach()
+    set(helper_c ${CMAKE_CURRENT_BINARY_DIR}/generated/lib_${name}_exports.c)
+    file(CONFIGURE OUTPUT ${helper_c} CONTENT
+        "${helper}struct { const char *name; void *func; } lib_${name}_exports[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)
+
+    add_library(xl_${name} STATIC EXCLUDE_FROM_ALL ${A_SRCS} ${helper_c})
+    target_compile_definitions(xl_${name} PRIVATE ${A_DEFINES})
+    target_include_directories(xl_${name} PRIVATE ${A_INCLUDES})
+    target_compile_options(xl_${name} PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:${A_C_OPTIONS}> $<$<COMPILE_LANGUAGE:CXX>:${A_CXX_OPTIONS}>)
+
+    get_filename_component(tool_dir ${CMAKE_C_COMPILER} DIRECTORY)
+    set(merged ${CMAKE_CURRENT_BINARY_DIR}/static/${name}.merged.o)
+    set(object ${CMAKE_CURRENT_BINARY_DIR}/static/${name}.o)
+    add_custom_command(OUTPUT ${object}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/static
+        COMMAND ${tool_dir}/riscv32-esp-elf-ld -r -o ${merged} --whole-archive $<TARGET_FILE:xl_${name}>
+        # -R .group: "ld -r" has already merged the library's own COMDAT
+        # groups (C++ inline functions, templates). Left as groups, the final
+        # link would keep one library's copy of, say, Vector::Length() and
+        # drop the other's, whose callers point at a symbol that -G made
+        # local: "defined in discarded section".
+        COMMAND ${tool_dir}/riscv32-esp-elf-objcopy -G lib_${name}_exports -R .group ${merged} ${object}
+        DEPENDS xl_${name}
+        COMMENT "Linking the static library ${name}"
+        VERBATIM)
+    set_source_files_properties(${object} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    target_sources(${COMPONENT_LIB} PRIVATE ${object})
+    set(static_libs ${static_libs} ${name} PARENT_SCOPE)
+endfunction()
+
+set(ref_c_opts ${upstream_c_opts} -O2)
+list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
+xash_static_lib(ref_soft
+    SRCS ${XASH_REF_SOFT_SRCS}
+    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/ref_soft.txt
+    C_OPTIONS ${ref_c_opts}
+    DEFINES ${xash_defines} REF_DLL=1
+    INCLUDES ${X}/ref/soft ${X}/ref/common ${X}/engine ${X}/engine/common ${X}/engine/common/imagelib
+             ${X}/filesystem ${X}/public ${X}/common ${X}/pm_shared ${X}/3rdparty/library_suffix/include)
+
+list(TRANSFORM XASH_FILESYSTEM_SRCS PREPEND ${X}/)
+xash_static_lib(filesystem_stdio
+    SRCS ${XASH_FILESYSTEM_SRCS}
+    EXPORTS ${X}/filesystem/exports.txt
+    C_OPTIONS ${upstream_c_opts} -Os
+    CXX_OPTIONS ${upstream_cxx_opts} -Os
+    DEFINES ${xash_defines}
+    INCLUDES ${X}/filesystem ${X}/public ${X}/common ${X}/pm_shared ${X}/engine
+             ${X}/3rdparty/library_suffix/include ${X}/3rdparty/miniz)
+
+set(M ${X}/3rdparty/mainui)
+list(TRANSFORM XASH_MENU_SRCS PREPEND ${X}/)
+xash_static_lib(menu
+    SRCS ${XASH_MENU_SRCS}
+    EXPORTS ${M}/exports.txt
+    CXX_OPTIONS ${upstream_cxx_opts} -Os
+    DEFINES XASH_LOW_MEMORY=2 "STDINT_H=<cstdint>" MAINUI_USE_CUSTOM_FONT_RENDER=1 _GNU_SOURCE=1
+    INCLUDES ${M} ${M}/miniutl ${M}/font ${M}/controls ${M}/menus ${M}/model
+             ${M}/sdk_includes/common ${M}/sdk_includes/engine ${M}/sdk_includes/public ${M}/sdk_includes/pm_shared)
+
+set(hlsdk_includes ${H}/dlls ${H}/common ${H}/engine ${H}/pm_shared ${H}/game_shared ${H}/public)
+list(TRANSFORM HLSDK_SERVER_SRCS PREPEND ${H}/)
+xash_static_lib(server
+    SRCS ${HLSDK_SERVER_SRCS}
+    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/server.txt
+    C_OPTIONS ${upstream_c_opts} -Os
+    CXX_OPTIONS ${upstream_cxx_opts} -Os
+    DEFINES ${hlsdk_defines}
+    INCLUDES ${hlsdk_includes})
+
+# The client's VGUI (freevgui) uses dynamic_cast: RTTI for the client only
+# (and CONFIG_COMPILER_CXX_RTTI, for the libstdc++ that has it).
+set(client_cxx_opts ${upstream_cxx_opts})
+list(REMOVE_ITEM client_cxx_opts -fno-rtti)
+list(TRANSFORM HLSDK_CLIENT_SRCS PREPEND ${H}/)
+xash_static_lib(client
+    SRCS ${HLSDK_CLIENT_SRCS}
+    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/client.txt
+    C_OPTIONS ${upstream_c_opts} -Os
+    CXX_OPTIONS ${client_cxx_opts} -frtti -Os
+    DEFINES ${hlsdk_defines} CLIENT_DLL INTERNAL_VGUI_SUPPORT
+    INCLUDES ${H}/cl_dll ${hlsdk_includes} ${H}/utils/vgui/include ${H}/freevgui)
+
+# The engine's table of the static libraries (waf's xshlib.py,
+# generated_library_tables.h)
+set(externs "")
+set(table "")
+foreach(name ${static_libs})
+    string(APPEND externs "extern table_t lib_${name}_exports[];\n")
+    string(APPEND table "{ \"${name}\", &lib_${name}_exports },\n")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated_library_tables.h CONTENT
+    "${externs}struct { const char *name; void *func; } libs[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)

@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// What the badge side (main/) and the engine side (port/hl_*.c) of the
+// Half-Life port tell each other.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The size the software renderer draws at. The panel is 800x480, so the
+// picture is doubled in both directions by the PPA (tpk_display).
+#define HL_RENDER_WIDTH  400
+#define HL_RENDER_HEIGHT 240
+
+// The rate the engine mixes at and the codec plays (CONFIG_TPK_AUDIO_SAMPLE_RATE):
+// Half-Life's own sounds are 22050 and 11025 Hz.
+#define HL_SOUND_RATE 22050
+
+// Runs the engine until it quits. argv as on a PC.
+int hl_run_engine(int argc, char** argv);
+
+// Keyboard and USB events: start the task that empties the BSP's queue.
+void hl_input_start(void);
+void hl_input_stop(void);
+
+// Back to the launcher (main/main.c), from the power button or the engine's
+// quit.
+void hl_leave(void) __attribute__((noreturn));
+
+// Called by the engine side once a frame, for the stall detector and the
+// heartbeat (main/main.c).
+void hl_frame_done(void);
+
+#ifdef __cplusplus
+}
+#endif

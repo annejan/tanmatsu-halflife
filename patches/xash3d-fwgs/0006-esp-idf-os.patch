@@ -1,0 +1,210 @@
+diff --git a/common/backends.h b/common/backends.h
+index 1003ad4..646f834 100644
+--- a/common/backends.h
++++ b/common/backends.h
+@@ -22,6 +22,7 @@ GNU General Public License for more details.
+ #define VIDEO_FBDEV   3
+ #define VIDEO_DOS     4
+ #define VIDEO_PS4     5
++#define VIDEO_ESPIDF  6
+ 
+ // audio backends (XASH_SOUND)
+ #define SOUND_NULL     0
+@@ -29,6 +30,7 @@ GNU General Public License for more details.
+ #define SOUND_PSP      2
+ #define SOUND_ALSA     3
+ #define SOUND_PS4      4
++#define SOUND_ESPIDF   5
+ 
+ // input (XASH_INPUT)
+ #define INPUT_NULL    0
+@@ -36,6 +38,7 @@ GNU General Public License for more details.
+ #define INPUT_PSP     2
+ #define INPUT_EVDEV   3
+ #define INPUT_PS4     4
++#define INPUT_ESPIDF  5
+ 
+ // timer (XASH_TIMER)
+ #define TIMER_NULL  0 // not used
+diff --git a/common/defaults.h b/common/defaults.h
+index a48e47f..69cbc05 100644
+--- a/common/defaults.h
++++ b/common/defaults.h
+@@ -53,6 +53,10 @@ SETUP BACKENDS DEFINITIONS
+ 		#define XASH_VIDEO     VIDEO_PS4
+ 		#define XASH_INPUT     INPUT_PS4
+ 		#define XASH_SOUND     SOUND_PS4
++	#elif XASH_ESPIDF // the video, sound and input are the port's own, outside this tree
++		#define XASH_VIDEO     VIDEO_ESPIDF
++		#define XASH_INPUT     INPUT_ESPIDF
++		#define XASH_SOUND     SOUND_ESPIDF
+ 	#endif
+ #endif // !XASH_DEDICATED
+ 
+diff --git a/engine/platform/platform.h b/engine/platform/platform.h
+index 204418f..4f48558 100644
+--- a/engine/platform/platform.h
++++ b/engine/platform/platform.h
+@@ -180,6 +180,11 @@ void PS4_FramePresented( void );
+ void PS4_AllowHideSplash( void );
+ #endif
+ 
++#if XASH_ESPIDF
++void ESPIDF_Init( void );
++void ESPIDF_Shutdown( void );
++#endif
++
+ #if XASH_DOS
+ void DOS_Init( void );
+ void DOS_Shutdown( void );
+@@ -194,7 +199,7 @@ int Linux_GetProcessID( void );
+ 
+ static inline void Platform_Init( qboolean con_showalways )
+ {
+-#if XASH_POSIX
++#if XASH_POSIX && !XASH_ESPIDF
+ 	// daemonize as early as possible, because we need to close our file descriptors
+ 	Posix_Daemonize( );
+ #endif
+@@ -222,6 +227,8 @@ static inline void Platform_Init( qboolean con_showalways )
+ 	Win32_Init( con_showalways );
+ #elif XASH_LINUX
+ 	Linux_Init( );
++#elif XASH_ESPIDF
++	ESPIDF_Init( );
+ #endif
+ 
+ #if XASH_SAILFISH && !XASH_DEDICATED
+@@ -247,6 +254,8 @@ static inline void Platform_Shutdown( void )
+ 	Win32_Shutdown( );
+ #elif XASH_LINUX
+ 	Linux_Shutdown( );
++#elif XASH_ESPIDF
++	ESPIDF_Shutdown( );
+ #endif
+ 
+ #if XASH_POSIX && !XASH_MOBILE_PLATFORM && !XASH_LOW_MEMORY
+@@ -269,7 +278,7 @@ static inline qboolean Sys_DebuggerPresent( void )
+ 
+ static inline void Platform_SetupSigtermHandling( void )
+ {
+-#if XASH_POSIX
++#if XASH_POSIX && !XASH_ESPIDF
+ 	Posix_SetupSigtermHandling( );
+ #endif
+ }
+@@ -398,7 +407,7 @@ static inline qboolean Platform_MouseConnected( void ) { return true; }
+ #if XASH_SDL || XASH_DOS
+ void Platform_RunEvents( void );
+ void Platform_MouseMove( float *x, float *y );
+-#elif XASH_PS4 // the gamepad, keyboard and mouse are polled in Platform_RunEvents
++#elif XASH_PS4 || XASH_ESPIDF // the gamepad, keyboard and mouse are polled in Platform_RunEvents
+ void Platform_RunEvents( void );
+ void Platform_MouseMove( float *x, float *y );
+ #else
+@@ -412,7 +421,7 @@ static inline void Platform_MouseMove( float *x, float *y )
+ 
+ // rect is the area where the text is edited, in render coordinates, so the platform
+ // might keep it visible when it shows the on-screen keyboard over the game
+-#if XASH_SDL >= 2 || XASH_PSVITA || XASH_DOS || XASH_USE_EVDEV || XASH_PS4
++#if XASH_SDL >= 2 || XASH_PSVITA || XASH_DOS || XASH_USE_EVDEV || XASH_PS4 || XASH_ESPIDF
+ void Platform_EnableTextInput( qboolean enable, int x, int y, int w, int h );
+ #else
+ static inline void Platform_EnableTextInput( qboolean enable, int x, int y, int w, int h ) { }
+diff --git a/3rdparty/library_suffix/include/build.h b/3rdparty/library_suffix/include/build.h
+index d2afd23..f729033 100644
+--- a/3rdparty/library_suffix/include/build.h
++++ b/3rdparty/library_suffix/include/build.h
+@@ -66,6 +66,7 @@ Then you can use another oneliner to query all variables:
+ #undef XASH_FREEBSD
+ #undef XASH_HAIKU
+ #undef XASH_HURD
++#undef XASH_ESPIDF
+ #undef XASH_IOS
+ #undef XASH_IRIX
+ #undef XASH_LINUX
+@@ -151,6 +152,8 @@ Then you can use another oneliner to query all variables:
+ 		#define XASH_SUNOS 1
+ 	#elif defined __gnu_hurd__
+ 		#define XASH_HURD 1
++	#elif defined ESP_PLATFORM // Espressif's ESP-IDF on FreeRTOS, newlib's POSIX layer
++		#define XASH_ESPIDF 1
+ 	#else
+ 		#error
+ 	#endif
+diff --git a/3rdparty/library_suffix/include/buildenums.h b/3rdparty/library_suffix/include/buildenums.h
+index 3baf1b3..50dc4f2 100644
+--- a/3rdparty/library_suffix/include/buildenums.h
++++ b/3rdparty/library_suffix/include/buildenums.h
+@@ -62,6 +62,7 @@ For more information, please refer to <http://unlicense.org/>
+ #define PLATFORM_IOS    	19
+ #define PLATFORM_PS4        20
+ #define PLATFORM_3DS        21
++#define PLATFORM_ESPIDF     22
+ 
+ #if XASH_WIN32
+ 	#define XASH_PLATFORM PLATFORM_WIN32
+@@ -103,6 +104,8 @@ For more information, please refer to <http://unlicense.org/>
+ 	#define XASH_PLATFORM PLATFORM_PS4
+ #elif XASH_3DS
+ 	#define XASH_PLATFORM PLATFORM_3DS
++#elif XASH_ESPIDF
++	#define XASH_PLATFORM PLATFORM_ESPIDF
+ #else
+ 	#error
+ #endif
+diff --git a/3rdparty/library_suffix/src/library_suffix.c b/3rdparty/library_suffix/src/library_suffix.c
+index 5fabe33..88a8134 100644
+--- a/3rdparty/library_suffix/src/library_suffix.c
++++ b/3rdparty/library_suffix/src/library_suffix.c
+@@ -83,6 +83,8 @@ const char *Q_PlatformStringByID( const int platform )
+ 		return "ps4";
+ 	case PLATFORM_3DS:
+ 		return "3ds";
++	case PLATFORM_ESPIDF:
++		return "espidf";
+ 	}
+ 
+ 	return "unknown";
+diff --git a/3rdparty/mainui/sdk_includes/public/build.h b/3rdparty/mainui/sdk_includes/public/build.h
+index b92c51e..88b044c 100644
+--- a/3rdparty/mainui/sdk_includes/public/build.h
++++ b/3rdparty/mainui/sdk_includes/public/build.h
+@@ -65,6 +65,7 @@ Then you can use another oneliner to query all variables:
+ #undef XASH_FREEBSD
+ #undef XASH_HAIKU
+ #undef XASH_HURD
++#undef XASH_ESPIDF
+ #undef XASH_IOS
+ #undef XASH_IRIX
+ #undef XASH_LINUX
+@@ -148,6 +149,8 @@ Then you can use another oneliner to query all variables:
+ 		#define XASH_SUNOS 1
+ 	#elif defined __gnu_hurd__
+ 		#define XASH_HURD 1
++	#elif defined ESP_PLATFORM // Espressif's ESP-IDF on FreeRTOS, newlib's POSIX layer
++		#define XASH_ESPIDF 1
+ 	#else
+ 		#error
+ 	#endif
+diff --git a/3rdparty/mainui/sdk_includes/public/buildenums.h b/3rdparty/mainui/sdk_includes/public/buildenums.h
+index c91f5e6..f9bbfec 100644
+--- a/3rdparty/mainui/sdk_includes/public/buildenums.h
++++ b/3rdparty/mainui/sdk_includes/public/buildenums.h
+@@ -61,6 +61,7 @@ For more information, please refer to <http://unlicense.org/>
+ #define PLATFORM_PSP        18
+ #define PLATFORM_IOS    	19
+ #define PLATFORM_PS4        20
++#define PLATFORM_ESPIDF     22
+ 
+ #if XASH_WIN32
+ 	#define XASH_PLATFORM PLATFORM_WIN32
+@@ -100,6 +101,8 @@ For more information, please refer to <http://unlicense.org/>
+ 	#define XASH_PLATFORM PLATFORM_PSP
+ #elif XASH_PS4
+ 	#define XASH_PLATFORM PLATFORM_PS4
++#elif XASH_ESPIDF
++	#define XASH_PLATFORM PLATFORM_ESPIDF
+ #else
+ 	#error
+ #endif
