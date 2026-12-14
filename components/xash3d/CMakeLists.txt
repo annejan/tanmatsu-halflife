@@ -284,6 +284,11 @@ endfunction()
 
 set(ref_c_opts ${upstream_c_opts} -Os)
 list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
+# The renderer's hot files at -O2, the rest at -Os: span, edge, polygon
+# and model drawing were 35% of play in c2a1 (build 29 profile).
+set(ref_hot_files r_scan.c r_triapi.c r_trialias.c r_aclip.c r_rast.c r_polyse.c r_edge.c r_bsp.c r_studio.c)
+list(TRANSFORM ref_hot_files PREPEND ${X}/ref/soft/)
+set_source_files_properties(${ref_hot_files} PROPERTIES COMPILE_OPTIONS "-O2")
 xash_static_lib(ref_soft
     SRCS ${XASH_REF_SOFT_SRCS}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/ref_soft.txt
