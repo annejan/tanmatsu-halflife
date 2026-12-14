@@ -13,6 +13,19 @@
   the SD card, loaded at run time (tanmatsu-scummvm plugin pattern); ask
   FWGS how they see it first, as a cheap check.
 
+## Questions for the human (open)
+
+Written while the human was away (night of 2026-12-14); work went on
+without the answers.
+
+1. Release: tag v0.1.0 and open the app repository pull request, after a
+   playtest of build 40 or later? The CI binary must go on the badge first.
+2. `extras.pk3` (Xash3D FWGS menu art) is not in the package: part of it is
+   under "Other use not permitted" (touch_default) and CC-BY-NC-SA (logos).
+   Without it the menu has text buttons on grey. Fine for a release?
+3. Pushes are held since 2026-12-15 00:10 (the relayed rule "pushes wait
+   for the human"): push the night's commits?
+
 ## Decisions
 
 - Licence route: engine in the app, game code (`hl` + client) as an
