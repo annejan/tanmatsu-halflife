@@ -143,8 +143,11 @@ static void engine_task(void* arg) {
     // (engine/common/filesystem_engine.c).
     setenv("XASH3D_BASEDIR", DATA_DIR, 1);
     // -noip -noip6: no sockets, single player runs over the loopback.
-    static char* argv[] = {"xash3d", "-log", "-dev", "2", "-noip", "-noip6", NULL};
-    const int    rc     = hl_run_engine(6, argv);
+    // -dev 1 keeps the developer messages ("level loaded at") in the log.
+    // con_notifytime 0: no console lines over the top of the picture; with
+    // -dev 2 the messages ("Firing: (doorbars)") covered it (build 10).
+    static char* argv[] = {"xash3d", "-log", "-dev", "1", "-noip", "-noip6", "+con_notifytime", "0", NULL};
+    const int    rc     = hl_run_engine(8, argv);
     ESP_LOGI(TAG, "Host_Main returned %d", rc);
     hl_leave();
 }
