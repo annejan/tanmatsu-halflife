@@ -1,0 +1,25 @@
+diff --git a/ref/soft/r_glblit.c b/ref/soft/r_glblit.c
+--- a/ref/soft/r_glblit.c	2026-12-14 19:42:48.159542142 +0100
++++ b/ref/soft/r_glblit.c	2026-12-14 19:42:48.170422718 +0100
+@@ -591,8 +591,21 @@
+ 	return true;
+ }
+ 
++#if XASH_SOFT_BLIT_HOOK && defined( SEPARATE_BLIT )
++// A port that converts and presents the picture elsewhere, on another core:
++// it gets the picture in the renderer's own format and the two tables that
++// SCREEN16 uses. False: blit here as usual.
++qboolean R_BlitScreenHook( const pixel_t *src, const pixel_t *major, const pixel_t *minor, int width, int height );
++#endif
++
+ void R_BlitScreen( void )
+ {
++#if XASH_SOFT_BLIT_HOOK && defined( SEPARATE_BLIT )
++	if( vid.buffer && !swblit.rotate && swblit.bpp == 2
++		&& gpGlobals->width == vid.width && gpGlobals->height == vid.height
++		&& R_BlitScreenHook( vid.buffer, vid.screen_major, vid.screen_minor, vid.width, vid.height ))
++		return;
++#endif
+ 	void *buffer = swblit.pLockBuffer();
+ //	gEngfuncs.Con_Printf("blit begin\n");
+ 	// memset( vid.buffer, 10, vid.width * vid.height );

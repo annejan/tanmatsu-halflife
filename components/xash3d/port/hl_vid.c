@@ -14,7 +14,11 @@
 #include "client.h"
 #include "vid_common.h"
 
+#include <string.h>
+
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hl_port.h"
 #include "tpk_display.h"
@@ -124,6 +128,76 @@ void SW_UnlockBuffer(void) {
     tpk_display_present_async(pictures[current]);
     current ^= 1;
     hl_frame_done();
+}
+
+// The picture converted on core 1 (patch 0026): the renderer's own pixels
+// (RGB332 in the high byte, the low bits interleaved in the low byte) become
+// RGB565 through two 256-entry tables, 96000 lookups a frame, 8% of play in
+// c2a1 on core 0 (build 27 profile). The engine copies its picture into
+// `staging` (192 KB, about a millisecond) and goes on with the next frame;
+// blit_task converts it into a panel picture and presents it.
+#define BLIT_TASK_PRIORITY 4
+#define BLIT_TASK_STACK    3072
+static TaskHandle_t      blit_task;
+static SemaphoreHandle_t blit_work, blit_free;
+static uint16_t*         staging;
+static uint16_t          blit_major[256], blit_minor[256];  // internal RAM
+
+static void blit_task_entry(void* arg) {
+    (void)arg;
+    for (;;) {
+        xSemaphoreTake(blit_work, portMAX_DELAY);
+        uint16_t* dst = pictures[current];
+        // The picture that went to the panel two frames ago: wait until the
+        // PPA has read it.
+        while (tpk_display_picture_busy(dst)) {
+            vTaskDelay(1);
+        }
+        const uint16_t* src = staging;
+        for (int i = 0; i < HL_RENDER_WIDTH * HL_RENDER_HEIGHT; i++) {
+            const uint16_t p = src[i];
+            dst[i]           = blit_major[p >> 8] | blit_minor[p & 0xFF];
+        }
+        tpk_display_present_async(dst);
+        current ^= 1;
+        xSemaphoreGive(blit_free);
+    }
+}
+
+qboolean R_BlitScreenHook(const uint16_t* src, const uint16_t* major, const uint16_t* minor, int width, int height) {
+    if (pictures[0] == NULL || width != HL_RENDER_WIDTH || height != HL_RENDER_HEIGHT) {
+        return false;
+    }
+    const size_t bytes = (size_t)width * height * sizeof(uint16_t);
+    if (blit_task == NULL) {
+        staging   = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+        blit_work = xSemaphoreCreateBinary();
+        blit_free = xSemaphoreCreateBinary();
+        if (staging == NULL || blit_work == NULL || blit_free == NULL ||
+            xTaskCreatePinnedToCore(blit_task_entry, "hl-blit", BLIT_TASK_STACK, NULL, BLIT_TASK_PRIORITY,
+                                    &blit_task, 1) != pdPASS) {
+            Con_Printf(S_WARN "%s: no memory, the picture is converted on the engine's core\n", __func__);
+            heap_caps_free(staging);
+            staging = NULL;
+            if (blit_work != NULL) {
+                vSemaphoreDelete(blit_work);
+            }
+            if (blit_free != NULL) {
+                vSemaphoreDelete(blit_free);
+            }
+            blit_work = blit_free = NULL;
+            blit_task             = NULL;
+            return false;
+        }
+        xSemaphoreGive(blit_free);
+    }
+    xSemaphoreTake(blit_free, portMAX_DELAY);  // the last picture is converted
+    memcpy(blit_major, major, sizeof(blit_major));
+    memcpy(blit_minor, minor, sizeof(blit_minor));
+    memcpy(staging, src, bytes);
+    xSemaphoreGive(blit_work);
+    hl_frame_done();
+    return true;
 }
 
 ref_window_type_t R_GetWindowHandle(void** handle, ref_window_type_t type) {
