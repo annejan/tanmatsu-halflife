@@ -1,0 +1,50 @@
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+--- a/engine/client/parse/cl_parse.c	2026-12-14 17:49:36.711769289 +0100
++++ b/engine/client/parse/cl_parse.c	2026-12-14 17:49:36.727172335 +0100
+@@ -1019,8 +1019,13 @@
+ 	// did we drop some frames?
+ 	if( i > cl.last_incoming_sequence + 1 )
+ 	{
+-		// mark as dropped
+-		for( j = cl.last_incoming_sequence + 1; j < i; j++ )
++		// mark as dropped; only the last CL_UPDATE_BACKUP sequences have
++		// slots of their own (after a connect the gap can be millions)
++		j = cl.last_incoming_sequence + 1;
++		if( i - j > CL_UPDATE_BACKUP )
++			j = i - CL_UPDATE_BACKUP;
++
++		for( ; j < i; j++ )
+ 		{
+ 			if( cl.frames[j & CL_UPDATE_MASK].receivedtime >= 0.0 )
+ 			{
+diff --git a/ref/soft/r_triapi.c b/ref/soft/r_triapi.c
+--- a/ref/soft/r_triapi.c	2026-12-14 17:49:36.715745329 +0100
++++ b/ref/soft/r_triapi.c	2026-12-14 17:49:36.727999453 +0100
+@@ -182,7 +182,13 @@
+ */
+ void GAME_EXPORT TriTexCoord2f( float u, float v )
+ {
++#if XASH_SOFT_FLOAT_TEXCOORD
++	// in float: a CPU without double precision hardware calls a library
++	// function for each double operation
++	float u1 = 0, v1 = 0;
++#else
+ 	double u1 = 0, v1 = 0;
++#endif
+ 	u = fmodf( u, 10 );
+ 	v = fmodf( v, 10 );
+ 	if( u < 1000 && u > -1000 )
+@@ -200,8 +206,13 @@
+ 		v1 = v1 - 1;
+ 
+ 
++#if XASH_SOFT_FLOAT_TEXCOORD
++	s = r_affinetridesc.skinwidth * bound( 0.01f, u1, 0.99f );
++	t = r_affinetridesc.skinheight * bound( 0.01f, v1, 0.99f );
++#else
+ 	s = r_affinetridesc.skinwidth * bound( 0.01, u1, 0.99 );
+ 	t = r_affinetridesc.skinheight * bound( 0.01, v1, 0.99 );
++#endif
+ }
+ 
+ /*

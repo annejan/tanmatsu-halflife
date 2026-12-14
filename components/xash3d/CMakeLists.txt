@@ -82,6 +82,9 @@ set(xash_defines
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
+    # TriAPI texture coordinates in float, not double (patch 0022): about
+    # 8% of play in c2a1 went to the ROM's soft double functions.
+    XASH_SOFT_FLOAT_TEXCOORD=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
     # blocks of its size at once.
