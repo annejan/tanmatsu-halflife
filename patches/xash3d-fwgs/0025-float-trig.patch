@@ -1,0 +1,39 @@
+diff --git a/public/xash3d_mathlib.h b/public/xash3d_mathlib.h
+--- a/public/xash3d_mathlib.h	2026-12-14 19:33:05.401632768 +0100
++++ b/public/xash3d_mathlib.h	2026-12-14 19:33:05.417847998 +0100
+@@ -381,8 +381,15 @@
+ 
+ static inline void SinCos( float radians, float *sine, float *cosine )
+ {
++#if XASH_FLOAT_TRIG
++	// in float: on a CPU without double precision hardware each double
++	// sin or cos is a long run of library calls
++	*sine = sinf( radians );
++	*cosine = cosf( radians );
++#else
+ 	*sine = sin( radians );
+ 	*cosine = cos( radians );
++#endif
+ }
+ 
+ static inline int NearestPOW( int value, qboolean roundDown )
+diff --git a/public/xash3d_mathlib.c b/public/xash3d_mathlib.c
+--- a/public/xash3d_mathlib.c	2026-12-14 19:33:05.404530865 +0100
++++ b/public/xash3d_mathlib.c	2026-12-14 19:33:05.418461403 +0100
+@@ -32,6 +32,16 @@
+ // pre-quantized table normals from Quake1
+ const float m_bytenormals[NUMVERTEXNORMALS][3] = {
+ #include "anorms.h"
++
++#if XASH_FLOAT_TRIG
++// every caller in this file takes and stores float: compute in float too
++// (see SinCos in xash3d_mathlib.h)
++#define sin( x ) sinf( x )
++#define cos( x ) cosf( x )
++#define asin( x ) asinf( x )
++#define acos( x ) acosf( x )
++#define atan2( y, x ) atan2f( y, x )
++#endif
+ };
+ 
+ uint16_t FloatToHalf( float v )
