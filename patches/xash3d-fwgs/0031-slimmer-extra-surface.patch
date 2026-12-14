@@ -1,0 +1,61 @@
+diff --git a/common/com_model.h b/common/com_model.h
+--- a/common/com_model.h	2026-12-14 22:28:18.612247432 +0100
++++ b/common/com_model.h	2026-12-14 22:28:53.289077780 +0100
+@@ -227,30 +227,40 @@
+ 	struct msurface_s	*surf;		// upcast to surface
+ 
+ 	// extended light info
++#if !XASH_MEXTRASURF_SLIM // tanmatsu: fields only the GL renderers use
+ 	int		dlight_s, dlight_t;	// gl lightmap coordinates for dynamic lightmaps
++#endif
+ 
+ 	short		lightmapmins[2];	// lightmatrix
+ 	short		lightextents[2];
+ 	float		lmvecs[2][4];
+ 
+ 	color24		*deluxemap;	// note: this is the actual deluxemap data for this surface
++#if !XASH_MEXTRASURF_SLIM
+ 	byte		*shadowmap;	// note: occlusion map for this surface
++#endif
+ // begin userdata
++#if !XASH_MEXTRASURF_SLIM
+ 	struct msurface_s	*lightmapchain;	// lightmapped polys
+ 	struct mextrasurf_s	*detailchain;	// for detail textures drawing
++#endif
+ 	mfacebevel_t	*bevel;		// for exact face traceline
++#if !XASH_MEXTRASURF_SLIM
+ 	struct mextrasurf_s	*lumachain;	// draw fullbrights
++#endif
+ 	struct cl_entity_s	*parent;		// upcast to owner entity
+ 
+-	int		mirrortexturenum;	// gl texnum
+ #if !XASH_MEXTRASURF_SLIM
++	int		mirrortexturenum;	// gl texnum
+ 	float		mirrormatrix[4][4];
+-#endif
+ 
+ 	struct grasshdr_s	*grass;		// grass that linked by this surface
+ 	unsigned short	grasscount;	// number of bushes per polygon (used to determine total VBO size)
++#endif
+ 	unsigned short	numverts;		// world->vertexes[]
++#if !XASH_MEXTRASURF_SLIM
+ 	int		firstvertex;	// fisrt look up in tr.tbn_vectors[], then acess to world->vertexes[]
++#endif
+ 
+ #if XASH_MEXTRASURF_SLIM
+ 	intptr_t	reserved[4];	// tanmatsu: only ref_soft's CACHESPOT (4 mip levels) uses it
+diff --git a/engine/common/mod_bmodel.c b/engine/common/mod_bmodel.c
+--- a/engine/common/mod_bmodel.c	2026-12-14 22:28:18.615709464 +0100
++++ b/engine/common/mod_bmodel.c	2026-12-14 22:28:53.290067054 +0100
+@@ -4194,9 +4194,11 @@
+ 			if( bmod->deluxedata_out )
+ 				mod->surfaces[i].info->deluxemap = bmod->deluxedata_out + offset;
+ 
++#if !XASH_MEXTRASURF_SLIM
+ 			// will be used by mods
+ 			if( bmod->shadowdata_out )
+ 				mod->surfaces[i].info->shadowmap = bmod->shadowdata_out + offset;
++#endif
+ 		}
+ 	}
+ }

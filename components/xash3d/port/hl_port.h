@@ -51,6 +51,7 @@ void hl_arena_stats(int arena, size_t* free_bytes, size_t* largest, size_t* leas
 // Called by the engine side once a frame, for the stall detector and the
 // heartbeat (main/main.c).
 void hl_frame_done(void);
+void hl_vid_stop(uint32_t timeout_ms);  // before the restart to the launcher
 
 // Faster SD reads (port/hl_fastread.c): start the sector cache after the
 // card is mounted; counters for the heartbeat.

@@ -93,6 +93,7 @@ void hl_leave(void) {
     }
     tpk_sdlog_flush();
     tpk_audio_stop();
+    hl_vid_stop(500);
     if (!tpk_display_present_wait_ms(500)) {
         ESP_LOGW(TAG, "The last picture did not finish in 500 ms");
     }

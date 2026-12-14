@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -162,6 +163,20 @@ static void blit_task_entry(void* arg) {
         current ^= 1;
         xSemaphoreGive(blit_free);
     }
+}
+
+// Before the restart to the launcher (main.c, hl_leave): let the blit task
+// finish its picture, then keep it from starting another. esp_restart()
+// does not reset the PPA; a restart while it writes the panel can leave the
+// badge hung (build 35: both cores stuck in esp_restart's power code).
+void hl_vid_stop(uint32_t timeout_ms) {
+    if (blit_task == NULL) {
+        return;
+    }
+    if (xSemaphoreTake(blit_free, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        ESP_LOGW("halflife", "The picture task did not finish in %u ms", (unsigned)timeout_ms);
+    }
+    vTaskSuspend(blit_task);
 }
 
 qboolean R_BlitScreenHook(const uint16_t* src, const uint16_t* major, const uint16_t* minor, int width, int height) {
