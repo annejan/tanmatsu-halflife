@@ -667,6 +667,36 @@ across runs even though the frame time is noisy (monsters move).
   two light-blue flashes of the panel during play (a DPI underrun, not yet
   looked at).
 
+### Builds 35 to 38 (2026-12-14): big levels, a clean quit, music
+
+- Memory run of build 34 (c1a1, c1a2, c1a2b, c1a0c, c5a1): all five load,
+  the level heap overflows into the main heap on each. The dump at
+  c1a2b, level heap: world texture indices (`r_image.c:80`) 1.83 MB,
+  face bevels (`mod_bmodel.c:1857`, 7917 blocks) 1.18 MB, `mextrasurf_t`
+  1.18 MB, `msurface_t` 737 KB, coloured light data 622 KB. Main heap:
+  5 MB not from zone.c (game code `new` 1.2 MB measured on the PC with an
+  LD_PRELOAD tracker, panel framebuffers 1.5 MB, the two 400x240 pictures
+  384 KB, staging 192 KB, sector cache 256 KB), surface cache 1.08 MB,
+  server edicts 737 KB, temp entities 512 KB.
+- Build 35 (patch 0030): face bevels made on the first trace that needs
+  them. Build 36 (patch 0031): `mextrasurf_t` without the GL-only fields.
+- Build 35's run finished all five levels and then hung in the restart to
+  the launcher: both cores at `regi2c_ctrl_read_reg_mask` (called from
+  `pmu_sleep_disable_regdma_backup`), JTAG could halt but not recover; the
+  human power-cycled. The quit after the old save (build 34) was the same
+  hang, not the save. Build 36 stops the core-1 picture task before the
+  restart (`hl_vid_stop`); build 38's quit went to the launcher.
+- Build 37: the heartbeat logged the largest free block of four heaps every
+  5 s, a walk under the heap lock with interrupts off; the human saw one
+  to three light-blue flashes per session. Now only O(1) counters.
+- Build 38: MP3 through dr_mp3 (port/hl_codecs.c). On the PC it decodes
+  the tracks right. On the badge `music media/Half-Life01.mp3` gave no
+  error, but the microphone heard no more than the room: not yet heard by
+  the human.
+- Release prep (57c1f4d): metadata, icons, a CI workflow that packs
+  halflife.bin, valve.ovl and the SDK licence; the human chose to bundle
+  valve.ovl as an asset of the app repository package.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -788,3 +818,6 @@ across runs even though the frame time is noisy (monsters move).
 
 - A static Xash3D build saves entity functions as offsets from GameInit (`XASH_ALLOW_SAVERESTORE_OFFSETS`, `COM_OffsetNameForFunction`), so any change that moves the game code breaks every older save, with a crash in some think function. Give saves a name that survives: tanmatsu-halflife appends a table of (address, hash of the mangled name) to the overlay and answers the engine's lookups from it (patch 0029, `port/hl_overlay.c`, `overlay/link_overlay.py`). Source: build 32 and 34. Badge: yes. Belongs: port-game `symptoms/3-crash-at-load.md` and `storage-memory.md` (saves).
 - A heap dump grouped by allocation site finds what cuts an arena into pieces: Xash3D's zone.c header holds the file, line and pool of each block; `multi_heap_walk` and `heap_caps_walk` visit them (tanmatsu-halflife `port/hl_arenas.c`). Here 3 KB of long-lived sprite blocks kept a 2.62 MB map file out of 9.9 MB free. Source: build 31. Badge: yes. Belongs: port-game `diagnostics.md`.
+
+- A hang on the quit to the launcher can look like a crash of the game: the SD log ends with "To the launcher", the panel is dark and the console silent, and JTAG shows both cores in ESP-IDF's power code. Stop every task that drives a peripheral (here a picture task on core 1 that starts PPA work) before `bsp_device_restart_to_launcher()`; waiting for the last picture is not enough while another task can start the next one. Source: tanmatsu-halflife builds 34 to 36, `hl_vid_stop()`. Badge: yes. Belongs: port-game `symptoms/1-black-screen.md`.
+- dr_mp3 (one header, public domain or MIT-0) stands in for an engine's mpg123 with a few dozen lines: positions in PCM frames, `drmp3_init` with read and seek callbacks over the engine's file system, its allocator on the engine's pool. Source: tanmatsu-halflife `port/hl_codecs.c` (b23d49d). Badge: decoding only on the PC so far. Belongs: port-game `audio.md`.
