@@ -1,0 +1,84 @@
+version = 1
+
+# Half-Life for Tanmatsu. The engine, Xash3D FWGS, is under the GPL version 3
+# or later, and so is the port. The game code, hlsdk-portable, is under
+# Valve's Half-Life 1 SDK licence (LICENSES/LicenseRef-HLSDK.txt).
+# Both are git submodules, not part of this repository; the patches that
+# change them carry their licence.
+# Source files carry their own SPDX headers; this file covers the rest.
+#
+# When more than one entry matches a file, the last one counts. So the
+# entries go from the whole to the part.
+
+# The port, its build glue, tools and notes.
+[[annotations]]
+path = [
+    "main/**",
+    "components/xash3d/**",
+    "tools/**",
+    "NOTES.md",
+    "README.md",
+    "REUSE.toml",
+    ".gitmodules",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The export lists and the source list are made from the engine's own build
+# (tools/gen-exports.sh, tools/gen-sources.py).
+[[annotations]]
+path = ["components/xash3d/exports/**", "components/xash3d/sources.cmake"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2015-2026 Xash3D FWGS contributors", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to Xash3D FWGS, applied at configure time (components/xash3d/upstream.cmake).
+[[annotations]]
+path = "patches/xash3d-fwgs/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2015-2026 Xash3D FWGS contributors", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to hlsdk-portable: Valve's game code, under Valve's licence.
+[[annotations]]
+path = "patches/hlsdk-portable/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["1996-2001 Valve LLC", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "LicenseRef-HLSDK"
+
+# The licence text of the Half-Life 1 SDK, copied from hlsdk-portable.
+[[annotations]]
+path = "LICENSES/LicenseRef-HLSDK.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Valve Corp."
+SPDX-License-Identifier = "LicenseRef-HLSDK"
+
+# 8x8 monochrome bitmap font, public domain (Hepper / Sondaar / IBM), by
+# way of cyberaegg-doom.
+[[annotations]]
+path = "main/font/font8x8.c"
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "Daniel Hepper <daniel@hepper.net>",
+    "Marcel Sondaar",
+    "International Business Machines",
+]
+SPDX-License-Identifier = "LicenseRef-PublicDomain"
+
+# The build scaffolding comes from Nicolai Electronics' tanmatsu-template,
+# which is CC0-1.0.
+[[annotations]]
+path = [
+    "Makefile",
+    "CMakeLists.txt",
+    "esp_idf_project_configuration.json",
+    "dependencies.lock",
+    ".gitignore",
+    "partition_tables/**",
+    "sdkconfigs/**",
+    "main/idf_component.yml",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "CC0-1.0"
