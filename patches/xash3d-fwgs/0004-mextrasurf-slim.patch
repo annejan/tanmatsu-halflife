@@ -1,0 +1,35 @@
+diff --git a/common/com_model.h b/common/com_model.h
+index f907447..33cc1ce 100644
+--- a/common/com_model.h
++++ b/common/com_model.h
+@@ -243,14 +243,20 @@ typedef struct mextrasurf_s
+ 	struct cl_entity_s	*parent;		// upcast to owner entity
+ 
+ 	int		mirrortexturenum;	// gl texnum
++#if !XASH_MEXTRASURF_SLIM
+ 	float		mirrormatrix[4][4];
++#endif
+ 
+ 	struct grasshdr_s	*grass;		// grass that linked by this surface
+ 	unsigned short	grasscount;	// number of bushes per polygon (used to determine total VBO size)
+ 	unsigned short	numverts;		// world->vertexes[]
+ 	int		firstvertex;	// fisrt look up in tr.tbn_vectors[], then acess to world->vertexes[]
+ 
++#if XASH_MEXTRASURF_SLIM
++	intptr_t	reserved[4];	// tanmatsu: only ref_soft's CACHESPOT (4 mip levels) uses it
++#else
+ 	intptr_t	reserved[32];	// just for future expansions or mod-makers
++#endif
+ } mextrasurf_t;
+ 
+ #ifdef SUPPORT_HL25_EXTENDED_STRUCTS
+@@ -583,7 +589,9 @@ typedef struct
+ #define MAX_REQUESTS	64
+ 
+ STATIC_CHECK_SIZEOF( mnode_t, 52, 72 );
++#if !XASH_MEXTRASURF_SLIM
+ STATIC_CHECK_SIZEOF( mextrasurf_t, 324, 496 );
++#endif
+ STATIC_CHECK_SIZEOF( decal_t, 60, 88 );
+ STATIC_CHECK_SIZEOF( mfaceinfo_t, 176, 304 );
+ 

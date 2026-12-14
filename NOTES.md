@@ -148,8 +148,63 @@ c1a0e screenshot against the unpatched build: the world is the same
 pixel for pixel; only the scientists differ (another animation frame).
 No sound load errors on the five maps.
 
-About 7.5 MB of live heap is outside the engine's pools (host: SDL,
-Mesa, game code `new`): being measured with massif.
+About 7.5 MB of live heap was outside the engine's pools: 5.6 MB of it
+is SDL's `offscreen` video driver (Mesa llvmpipe, massif on x86-64). With
+`SDL_VIDEODRIVER=dummy`, c2a1 runs at 30.51 MB live in play, pools 28.08:
+about 2.4 MB outside the pools (SDL dummy, libc, game code `new`).
+Measure with `dummy` from now on: `tools/scout/memrun.sh <rundir> <maps>`
+(needs `heaptrack32.so` built from `tools/scout/heaptrack.c` with
+`gcc -m32 -O2 -shared -fPIC ... -ldl -lpthread`).
+
+### Patched, second round (i386, `dummy` video)
+
+- xash3d-fwgs 0004: with `XASH_MEXTRASURF_SLIM=1`, `mextrasurf_t` keeps
+  `reserved[4]` (ref_soft's `CACHESPOT`, `r_local.h:969`) and drops
+  `mirrormatrix` (GL only): 324 -> 148 bytes per face; c2a1 has 6195.
+- xash3d-fwgs 0005: `XASH_SOUND_CACHE_LIMIT` bytes of sound data at most;
+  sounds no channel plays are freed, least recently used first, and
+  load again when played; registration preloads only while there is
+  room. `MAX_SFX` can be set (2048: `s_knownSfx` 512 -> 128 KB).
+- `-DDEFAULT_MAX_EDICTS=900` (the pre-HL25 value).
+
+Flags: `-DHISTORY_MAX=16 -DXASH_SOFT_MIPS_WORLD_ONLY -DXASH_MEXTRASURF_SLIM=1
+-DDEFAULT_MAX_EDICTS=900 -DMAX_SFX=2048 -DXASH_SOUND_CACHE_LIMIT=(1536*1024)`,
+`--low-memory-mode=2`.
+
+| Map | Pools | Live in play | Peak | Sound cache |
+|---|---|---|---|---|
+| c1a0 | 21.30 MB | 23.97 MB | 24.93 MB | 1.49 MB |
+| c2a1 | 23.67 MB | 26.08 MB | 26.74 MB | 1.39 MB |
+| c2a5 | 22.99 MB | 25.67 MB | 26.51 MB | 1.50 MB |
+| c3a2e | 21.00 MB | 23.79 MB | 24.50 MB | 1.49 MB |
+| c4a2 | 18.19 MB | 20.87 MB | 21.71 MB | 1.48 MB |
+
+c2a1 before this round: 30.65 MB live, 31.28 MB peak. `.bss`: engine
+3.74 MB, ref_soft 3.61 MB, game code 0.33 MB: 7.68 MB.
+
+Worst case c2a1: 26.74 + 7.68 = about 34.4 MB. Budget: about 28.4 MB of
+PSRAM free at start (Duke3D), less display and audio buffers: about
+26 MB. **About 8 MB over.** Not yet tested: sounds that load again in
+play (only map loads were run).
+
+c2a1 textures (`texturelist`, 16-bit sizes): model skins 4.04 MB (536),
+world 1.75 MB (123, with mips), menu and sky pictures 0.79 MB (the
+desert sky is six 256x256 TGA, 768 KB), sprites 0.76 MB, HUD 0.37 MB,
+fonts 0.18 MB; surface cache 1.5 MB; alpha copies (`alpha_pixels`) the
+rest of the 10.33 MB zone.
+
+Next levers, estimated:
+- Non-world textures as 8-bit indexes with a 256-entry `pixel_t` palette
+  (and one for alpha): -3.5 MB. Readers: `r_polyse.c` spans (6
+  functions), `r_draw.c` pictures, `r_edge.c:845` skybox. World textures
+  stay 16-bit: they feed the surface cache and `r_scan.c` water.
+- `vid.alphamap` (1.5 MB, `.bss`): blend in code instead of a table.
+  Also less PSRAM traffic per blended pixel.
+- `SEPARATE_BLIT`: two 256-entry tables instead of `screen` and
+  `screen32` (384 KB); the badge needs its own blit to RGB565 anyway.
+- Surface cache 1.5 -> 1.0 MB (`sw_surfcacheoverride`), `max_tents` 300,
+  `max_particles` 2048: about -1 MB.
+- PAK the data: the FileSystem pool (0.85 MB) lists about 3000 loose files.
 
 Sizes (i386, gdb): `cl_entity_t` 1656 B with HISTORY_MAX 16, x1200
 (`DEFAULT_MAX_EDICTS`, was 900 before HL25, `common/defaults.h:203`);
@@ -215,6 +270,10 @@ None on the badge.
   Half-Life's sound paths; the log says "Could not load sound". Source:
   `common/xash3d_types.h:76`, scout run. Badge: no. Belongs:
   symptoms (no sound for some effects).
+- On a host, SDL's `offscreen` video driver loads Mesa llvmpipe: 5.6 MB
+  of heap that the badge never has. Measure host memory with
+  `SDL_VIDEODRIVER=dummy`. Source: massif, this file. Badge: no.
+  Belongs: diagnostics.md, "Test on the host first".
 - Xash3D FWGS `ref_soft` keeps every texture as 16-bit with 4 mips; model
   skins alone took 4.75 MB on c4a2. Source: `ref/soft/r_image.c:250-260`.
   Badge: no. Belongs: storage-memory.md.

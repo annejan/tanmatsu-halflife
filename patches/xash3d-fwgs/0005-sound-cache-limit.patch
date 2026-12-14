@@ -1,0 +1,129 @@
+diff --git a/engine/client/sound/s_load.c b/engine/client/sound/s_load.c
+index 25e1e88..1eaea93 100644
+--- a/engine/client/sound/s_load.c
++++ b/engine/client/sound/s_load.c
+@@ -21,7 +21,9 @@ GNU General Public License for more details.
+ // than could actually be referenced during gameplay,
+ // because we don't want to free anything until we are
+ // sure we won't need it.
++#ifndef MAX_SFX
+ #define MAX_SFX      8192
++#endif
+ #define MAX_SFX_HASH (MAX_SFX/4)
+ 
+ static int      s_numSfx = 0;
+@@ -32,6 +34,80 @@ static qboolean s_registering = false;
+ #define SENTENCE_INDEX -99999 // unique sentence index
+ static string   s_sentenceImmediateName;	// keep dummy sentence name
+ 
++#ifdef XASH_SOUND_CACHE_LIMIT
++// tanmatsu: keep at most XASH_SOUND_CACHE_LIMIT bytes of sound data loaded.
++// Sounds that no channel plays are freed, least recently used first, and
++// loaded again from disk when played. The mixer runs on this thread.
++static uint     s_lastUsed[MAX_SFX];
++static uint     s_useClock;
++
++static qboolean S_SfxInUse( const sfx_t *sfx )
++{
++	for( int i = 0; i < snd.max_channels; i++ )
++	{
++		const channel_t *ch = &snd.channels[i];
++
++		if( ch->sfx == sfx || ( sfx->cache && ch->data == sfx->cache ))
++			return true;
++
++		if( ch->words )
++		{
++			for( const voxword_t *w = ch->words; w->sfx; w++ )
++			{
++				if( w->sfx == sfx )
++					return true;
++			}
++		}
++	}
++	return false;
++}
++
++static size_t S_CachedBytes( void )
++{
++	size_t total = 0;
++
++	for( int i = 0; i < s_numSfx; i++ )
++	{
++		if( s_knownSfx[i].cache )
++			total += s_knownSfx[i].cache->size;
++	}
++	return total;
++}
++
++static void S_EnforceCacheLimit( const sfx_t *keep )
++{
++	size_t total = S_CachedBytes();
++
++	while( total > XASH_SOUND_CACHE_LIMIT )
++	{
++		sfx_t *oldest = NULL;
++
++		for( int i = 0; i < s_numSfx; i++ )
++		{
++			sfx_t *sfx = &s_knownSfx[i];
++
++			if( !sfx->cache || sfx == keep || !Q_stricmp( sfx->name, "*default" ))
++				continue;
++
++			if( oldest && s_lastUsed[i] >= s_lastUsed[oldest - s_knownSfx] )
++				continue;
++
++			if( S_SfxInUse( sfx ))
++				continue;
++
++			oldest = sfx;
++		}
++
++		if( !oldest )
++			break;
++
++		total -= oldest->cache->size;
++		FS_FreeSound( oldest->cache );
++		oldest->cache = NULL;
++	}
++}
++#endif // XASH_SOUND_CACHE_LIMIT
++
+ /*
+ =================
+ S_SoundList_f
+@@ -105,6 +181,10 @@ wavdata_t *S_LoadSound( sfx_t *sfx )
+ 
+ 	if( !sfx ) return NULL;
+ 
++#ifdef XASH_SOUND_CACHE_LIMIT
++	s_lastUsed[sfx - s_knownSfx] = ++s_useClock;
++#endif
++
+ 	// see if still in memory
+ 	if( sfx->cache )
+ 		return sfx->cache;
+@@ -136,6 +216,10 @@ wavdata_t *S_LoadSound( sfx_t *sfx )
+ 
+ 	sfx->cache = sc;
+ 
++#ifdef XASH_SOUND_CACHE_LIMIT
++	S_EnforceCacheLimit( sfx );
++#endif
++
+ 	return sfx->cache;
+ }
+ 
+@@ -292,6 +376,11 @@ void S_EndRegistration( void )
+ 	{
+ 		if( !sfx->name[0] )
+ 			continue;
++#ifdef XASH_SOUND_CACHE_LIMIT
++		// preload only while there is room: the rest loads when played
++		if( S_CachedBytes() >= XASH_SOUND_CACHE_LIMIT )
++			break;
++#endif
+ 		S_LoadSound( sfx );
+ 	}
+ 	s_registering = false;
