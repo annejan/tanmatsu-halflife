@@ -457,7 +457,30 @@ change (old level's models stay until the new level is loaded). Patch
 - With -dev 2 three developer lines covered the top of the picture
   (human). Build 11: -dev 1 and +con_notifytime 0.
 
+### Build 12 (2026-12-14): game code from the SD card
+
+- `valve.ovl` (949,264 bytes, 1,234,400 in memory) in /sd/halflife loads
+  in about 3 s at start; app 1,787,392 bytes (28 pages, was 42). Menu 30
+  fps, c0a0 6 to 16 fps, c0a0a loads in 16.24 s: the same as with the
+  game code in flash.
+- PSRAM at start 24.83 MB (build 10: 25.86); in c0a0 the main heap has
+  about 1.4 MB free (build 10: 2.4). The level heap's low-water mark during
+  the change to c0a0a: 50,896 bytes free of 7 MB, so it cannot shrink.
+- Next: memory. Build 10 already fell to 101 KB free in c0a0c.
+
 ## Lessons for the skill
+
+- A game library under a licence that does not go with the GPL can leave
+  the app as an overlay on the SD card: the hlsdk server and client
+  needed only libc, libm and the C++ runtime from the app (nm -u on the
+  ld -r objects). After tanmatsu-scummvm's plugins; the overlay costs its
+  code and data in PSRAM (1.23 MB here) instead of flash. Source:
+  ed6ef94, components/xash3d/overlay/. Badge: yes. Belongs: choosing.md
+  (licences), storage-memory.md.
+- An overlay linked with --just-symbols can be relaxed to gp-relative
+  loads of the app's small data (here `stderr`); link it with
+  -Wl,--no-relax-gp so it does not depend on gp. Source:
+  overlay/link_overlay.py. Badge: not needed. Belongs: scaffold.md.
 
 - The AppFS app limit is 50 64K pages (3200K), not the 2048K of the
   partition table; a sibling's table comment says so. Source:
