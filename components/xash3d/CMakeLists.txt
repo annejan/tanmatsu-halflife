@@ -187,7 +187,7 @@ xash_static_lib(ref_soft
 list(TRANSFORM XASH_FILESYSTEM_SRCS PREPEND ${X}/)
 xash_static_lib(filesystem_stdio
     SRCS ${XASH_FILESYSTEM_SRCS}
-    EXPORTS ${X}/filesystem/exports.txt
+    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/filesystem_stdio.txt
     C_OPTIONS ${upstream_c_opts} -Os
     CXX_OPTIONS ${upstream_cxx_opts} -Os
     DEFINES ${xash_defines}
@@ -198,7 +198,7 @@ set(M ${X}/3rdparty/mainui)
 list(TRANSFORM XASH_MENU_SRCS PREPEND ${X}/)
 xash_static_lib(menu
     SRCS ${XASH_MENU_SRCS}
-    EXPORTS ${M}/exports.txt
+    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/menu.txt
     CXX_OPTIONS ${upstream_cxx_opts} -Os
     DEFINES XASH_LOW_MEMORY=2 "STDINT_H=<cstdint>" MAINUI_USE_CUSTOM_FONT_RENDER=1 _GNU_SOURCE=1
     INCLUDES ${M} ${M}/miniutl ${M}/font ${M}/controls ${M}/menus ${M}/model
