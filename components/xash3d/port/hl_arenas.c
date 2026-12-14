@@ -22,6 +22,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_memory_utils.h"
 #include "hl_port.h"
 #include "multi_heap.h"
@@ -103,8 +104,8 @@ int Sys_ArenaOwns(const void* ptr) {
 // live blocks are counted by pool and allocation site; free blocks of
 // 64 KB and more are listed with the live blocks between them.
 #define DUMP_BIG_FREE (64 * 1024)
-#define DUMP_SITES    24
-#define DUMP_LINES    40
+#define DUMP_SITES    96
+#define DUMP_LINES    12
 
 const char* Sys_ArenaPoolName(uint32_t poolptr);  // zone.c, patch 0027
 
@@ -142,29 +143,33 @@ static void dump_site(dump_t* d, const char* pool, const char* file, uint16_t li
     d->other_bytes += size;
 }
 
+static void dump_used(dump_t* d, const uint8_t* b, size_t size) {
+    uint16_t    big, small, line;
+    uint32_t    pool;
+    const char* file;
+    memcpy(&big, b + 22, sizeof(big));
+    memcpy(&small, b + 14, sizeof(small));
+    if (big == 0xA1BA) {
+        memcpy(&file, b + 8, sizeof(file));
+        memcpy(&pool, b + 16, sizeof(pool));
+        memcpy(&line, b + 20, sizeof(line));
+        if (!esp_ptr_in_drom(file) && !esp_ptr_external_ram(file)) {
+            file = "?";
+        }
+        dump_site(d, Sys_ArenaPoolName(pool), file, line, size);
+    } else if (small == 0xAD1E) {
+        memcpy(&pool, b + 8, sizeof(pool));
+        dump_site(d, Sys_ArenaPoolName(pool), "(small)", 0, size);
+    } else {
+        dump_site(d, "not zone.c", "", 0, size);
+    }
+}
+
 static bool dump_block(void* ptr, size_t size, int used, void* user) {
     dump_t*        d = user;
     const uint8_t* b = ptr;
     if (used) {
-        uint16_t    big, small, line;
-        uint32_t    pool;
-        const char* file;
-        memcpy(&big, b + 22, sizeof(big));
-        memcpy(&small, b + 14, sizeof(small));
-        if (big == 0xA1BA) {
-            memcpy(&file, b + 8, sizeof(file));
-            memcpy(&pool, b + 16, sizeof(pool));
-            memcpy(&line, b + 20, sizeof(line));
-            if (!esp_ptr_in_drom(file) && !esp_ptr_external_ram(file)) {
-                file = "?";
-            }
-            dump_site(d, Sys_ArenaPoolName(pool), file, line, size);
-        } else if (small == 0xAD1E) {
-            memcpy(&pool, b + 8, sizeof(pool));
-            dump_site(d, Sys_ArenaPoolName(pool), "(small)", 0, size);
-        } else {
-            dump_site(d, "?", "?", 0, size);
-        }
+        dump_used(d, b, size);
         d->used_run++;
         d->used_run_bytes += size;
         return true;
@@ -181,22 +186,62 @@ static bool dump_block(void* ptr, size_t size, int used, void* user) {
     return true;
 }
 
-static void dump_arena(arena_t* a, size_t wanted) {
-    ESP_LOGW(TAG, "%s: no room for %u bytes. Free blocks of %u bytes and more:", a->name, (unsigned)wanted,
-             DUMP_BIG_FREE);
-    static dump_t d;  // 600 bytes, off the engine's stack
-    memset(&d, 0, sizeof(d));
-    multi_heap_walk(a->heap, dump_block, &d);
-    ESP_LOGW(TAG, "  %u live blocks, %u bytes at the end", (unsigned)d.used_run, (unsigned)d.used_run_bytes);
-    ESP_LOGW(TAG, "%s: live blocks by pool and site:", a->name);
-    for (int i = 0; i < d.nsites; i++) {
-        const dump_site_t* s = &d.sites[i];
+static void dump_sites(const char* what, dump_t* d) {
+    // Biggest first (a selection sort over at most DUMP_SITES entries).
+    for (int i = 0; i < d->nsites; i++) {
+        int best = i;
+        for (int j = i + 1; j < d->nsites; j++) {
+            if (d->sites[j].bytes > d->sites[best].bytes) {
+                best = j;
+            }
+        }
+        const dump_site_t t = d->sites[i];
+        d->sites[i]         = d->sites[best];
+        d->sites[best]      = t;
+    }
+    size_t total = d->other_bytes;
+    for (int i = 0; i < d->nsites; i++) {
+        total += d->sites[i].bytes;
+    }
+    ESP_LOGW(TAG, "%s: %u bytes live, by pool and site:", what, (unsigned)total);
+    for (int i = 0; i < d->nsites && i < 40; i++) {
+        const dump_site_t* s = &d->sites[i];
         ESP_LOGW(TAG, "  %5u blocks %8u bytes  %s  %s:%u", (unsigned)s->count, (unsigned)s->bytes,
                  s->pool ? s->pool : "?", s->file, s->line);
     }
-    if (d.other_count) {
-        ESP_LOGW(TAG, "  %5u blocks %8u bytes  other sites", (unsigned)d.other_count, (unsigned)d.other_bytes);
+    if (d->other_count) {
+        ESP_LOGW(TAG, "  %5u blocks %8u bytes  other sites", (unsigned)d->other_count, (unsigned)d->other_bytes);
     }
+}
+
+static bool dump_main_block(walker_heap_into_t heap, walker_block_info_t block, void* user) {
+    (void)heap;
+    if (block.used && esp_ptr_external_ram(block.ptr) && arena_of(block.ptr) == NULL) {
+        dump_used(user, block.ptr, block.size);
+    }
+    return true;
+}
+
+static dump_t dump;  // 2 KB, off the engine's stack
+
+static void dump_arena(arena_t* a, size_t wanted) {
+    // At most once every 20 s: a full heap fails many allocations in a row.
+    static int64_t last;
+    const int64_t  now = esp_timer_get_time();
+    if (last != 0 && now - last < 20 * 1000000) {
+        return;
+    }
+    last = now;
+    ESP_LOGW(TAG, "%s: no room for %u bytes. Free blocks of %u bytes and more:", a->name, (unsigned)wanted,
+             DUMP_BIG_FREE);
+    memset(&dump, 0, sizeof(dump));
+    multi_heap_walk(a->heap, dump_block, &dump);
+    ESP_LOGW(TAG, "  %u live blocks, %u bytes at the end", (unsigned)dump.used_run, (unsigned)dump.used_run_bytes);
+    dump_sites(a->name, &dump);
+    // The main heap in PSRAM: what lives there besides the arenas.
+    memset(&dump, 0, sizeof(dump));
+    heap_caps_walk(MALLOC_CAP_SPIRAM, dump_main_block, &dump);
+    dump_sites("main heap (PSRAM)", &dump);
 }
 
 void* Sys_ArenaAlloc(int index, size_t size) {
@@ -209,7 +254,7 @@ void* Sys_ArenaAlloc(int index, size_t size) {
         return a->base;
     }
     void* ptr = multi_heap_malloc(a->heap, size);
-    if (ptr == NULL && size >= 512 * 1024) {
+    if (ptr == NULL && (size >= 512 * 1024 || (index == HL_ARENA_LEVEL && size >= 4096))) {
         dump_arena(a, size);
     }
     return ptr;
