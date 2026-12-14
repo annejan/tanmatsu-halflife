@@ -120,6 +120,42 @@ changes the renderer.
   over the five maps (0 in mode 1). Use mode 2 with `MAX_QPATH` 64
   (a configure-time change); the `cl` saving does not depend on it.
 
+### Patched (i386, 2026-12-14)
+
+Patches in `patches/` (applied to the scout clones with `git apply`;
+the port applies them to the unchanged submodules at configure time):
+
+- xash3d-fwgs 0001: `--low-memory-mode=2` keeps `MAX_QPATH` 48 (as mode 1).
+- xash3d-fwgs 0002, hlsdk-portable 0001: `HISTORY_MAX` can be set from
+  the command line. Built with `-DHISTORY_MAX=16` in both: the client
+  game code reads `cl_entity_t`, so both must match.
+- xash3d-fwgs 0003: with `-DXASH_SOFT_MIPS_WORLD_ONLY`, only textures
+  named `*.mip` get mips 1 to 3; only `r_surf.c:323` reads them.
+
+Configure: `CFLAGS="-DHISTORY_MAX=16 -DXASH_SOFT_MIPS_WORLD_ONLY"`,
+`--low-memory-mode=2`. hlsdk-portable: `CFLAGS/CXXFLAGS=-DHISTORY_MAX=16`.
+
+| Map | Pools before | Pools after | Live heap (LD_PRELOAD) |
+|---|---|---|---|
+| c1a0 | 27.96 MB | 23.79 MB | peak 32.97 MB |
+| c2a1 | 32.48 MB | 28.06 MB | 35.3 to 36.3 MB in play, peak 36.92 MB |
+| c2a5 | 30.79 MB | 26.18 MB | peak 35.40 MB |
+| c3a2e | 27.94 MB | 23.68 MB | peak 32.87 MB |
+| c4a2 | 24.91 MB | 20.73 MB | peak 29.91 MB |
+
+`.bss` after: engine 4.13 MB, ref_soft 3.61 MB, game code 0.33 MB.
+c1a0e screenshot against the unpatched build: the world is the same
+pixel for pixel; only the scientists differ (another animation frame).
+No sound load errors on the five maps.
+
+About 7.5 MB of live heap is outside the engine's pools (host: SDL,
+Mesa, game code `new`): being measured with massif.
+
+Sizes (i386, gdb): `cl_entity_t` 1656 B with HISTORY_MAX 16, x1200
+(`DEFAULT_MAX_EDICTS`, was 900 before HL25, `common/defaults.h:203`);
+`edict_t` 804 B; `TEMPENTITY` 1724 B x500 (gameinfo `max_tents`, at
+least 300); `particle_t` 56 B x4096.
+
 ### Speed
 
 Not measured. GoldSrc is Quake-derived; tanmatsu-quake does 26.8 fps in
@@ -127,6 +163,28 @@ Not measured. GoldSrc is Quake-derived; tanmatsu-quake does 26.8 fps in
 16-bit z-buffer (400x240: 192 KB each, both in PSRAM), the same load as
 OpenLara at 400x240 (27 to 30 fps). Models read the 512 KB colormap per
 pixel, past the L2 cache. Expect less than Quake.
+
+Xash3D FWGS's `ref_soft` is Quake 2's software renderer (`r_polyse.c`,
+`r_edge.c`, `r_aclip.c`, `adivtab.h`) changed to 16-bit pixels, with a
+512 KB colormap where Quake 2 has 16 KB. The tanmatsu-quake2 session's
+badge numbers (2026-12-14, ESP32_QUAKE2 fcbd56f, 320x240 8-bit, PPA x2):
+
+- 20 to 33 fps in base1/base2, mostly 24 to 27; about 36 ms game and
+  render, 3.1 ms for 8-bit to RGB565.
+- The 8-bit screen (76800 B) and z-buffer (153600 B) did not fit in
+  internal RAM (largest free block 63488 B, about 136 KB free in play):
+  both are in PSRAM. No internal-against-PSRAM measurement.
+- Free PSRAM in play: 1.26 MB of a 19.9 MB heap (16 MB engine arena).
+- FAT open cost: Quake 2 reopened the 184 MB PAK for each file, about
+  60 ms per open; a pool of open handles (`--wrap fopen/fclose`) and
+  `CONFIG_FATFS_FAST_SEEK_BUFFER_SIZE=1024` took the first level load
+  from over 30 s to about 17 s (tanmatsu-quake2
+  `components/quake2/port/q2_files.c`). Half-Life's Steam data is loose
+  files, about 3000 of them: expect many opens at map load.
+
+Estimate for Half-Life at 400x240 16-bit: 1.25 times the pixels of
+Quake 2's 320x240, twice the bytes per pixel, skeletal models: below
+Quake 2's 24 to 27 fps, perhaps 12 to 20. Not measured.
 
 ### Licence
 

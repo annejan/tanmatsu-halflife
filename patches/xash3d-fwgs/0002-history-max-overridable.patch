@@ -1,0 +1,14 @@
+diff --git a/common/cl_entity.h b/common/cl_entity.h
+index 8784293..9060ca9 100644
+--- a/common/cl_entity.h
++++ b/common/cl_entity.h
+@@ -59,7 +59,9 @@ typedef struct
+ 
+ typedef struct cl_entity_s cl_entity_t;
+ 
++#ifndef HISTORY_MAX
+ #define HISTORY_MAX		64		// Must be power of 2
++#endif
+ #define HISTORY_MASK	( HISTORY_MAX - 1 )
+ 
+ #include "entity_state.h"
