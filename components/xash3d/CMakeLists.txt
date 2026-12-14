@@ -98,6 +98,7 @@ set(xash_defines
     # The picture converted to RGB565 and presented on core 1
     # (patch 0026, R_BlitScreenHook in port/hl_vid.c).
     XASH_SOFT_BLIT_HOOK=1
+    XASH_LAZY_FACE_BEVELS=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
     # blocks of its size at once.
