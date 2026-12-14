@@ -497,6 +497,25 @@ change (old level's models stay until the new level is loaded). Patch
   scratch heap; the main heap only for what lives for the whole game.
 
 
+### Build 14 (00f1730, 2026-12-14): heaps by lifetime
+
+- Patch 0012 (replaced): zone.c picks a heap per pool. Level heap (11 MB):
+  every model's pool (`^2<name>^7`: world, studio, sprite), ref_soft's
+  pool while a model loads (its textures), blocks of 64 KB and more of the
+  Client Edicts Zone, and whole files read while a model loads. Sound heap
+  (2 MB): SoundLib Pool and the other whole files. A full heap falls back
+  to the main heap, a full main heap to the sound heap, then the level heap.
+  `port/hl_arenas.c` (was hl_levelheap.c); the heartbeat shows both.
+- Patch 0016: `mod_loading` (count of running model loaders, model.c);
+  "FileSystem Files", a pool of its own for FS_LoadFile; ref_soft frees a
+  studio model's skins with the model (upstream had it commented out).
+- Patch 0017: texture names 128 bytes (1024 of them), surface cache 1 MB.
+- Host, c0a0 to c2a5 (9 maps): after each level change only the client
+  entity array (1.42 MB on the host) is left in the level heap; level heap
+  peak 11.85 MB (12.6 at c2a5), sound heap 3.03 MB (no 1 MB sound cache
+  limit there). No MAX_TEXTURES overflow at c2a5 now.
+- `HISTORY_MAX=16` was already set (cl_entity_t 1656 bytes, not 3000).
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
