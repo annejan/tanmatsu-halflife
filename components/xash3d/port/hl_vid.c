@@ -134,14 +134,19 @@ void SW_UnlockBuffer(void) {
 // The picture converted on core 1 (patch 0026): the renderer's own pixels
 // (RGB332 in the high byte, the low bits interleaved in the low byte) become
 // RGB565 through two 256-entry tables, 96000 lookups a frame, 8% of play in
-// c2a1 on core 0 (build 27 profile). The engine copies its picture into
-// `staging` (192 KB, about a millisecond) and goes on with the next frame;
-// blit_task converts it into a panel picture and presents it.
+// c2a1 on core 0 (build 27 profile). blit_task converts the engine's own
+// buffer into a panel picture and presents it, while the engine runs the
+// game for its next frame; R_BeginFrameHook (patch 0033) waits until the
+// conversion has read the buffer before the next frame draws into it.
+// Builds 28 to 40 copied the picture first, 192 KB a frame and 3.7% of the
+// engine's core (build 29 profile).
 #define BLIT_TASK_PRIORITY 4
 #define BLIT_TASK_STACK    3072
 static TaskHandle_t      blit_task;
-static SemaphoreHandle_t blit_work, blit_free;
-static uint16_t*         staging;
+static SemaphoreHandle_t blit_work, blit_free, blit_read;
+static const uint16_t*   blit_src;  // vid.buffer, read by blit_task
+static bool              blit_pending;
+void                     R_BeginFrameHook(void);
 static uint16_t          blit_major[256], blit_minor[256];  // internal RAM
 
 static void blit_task_entry(void* arg) {
@@ -154,11 +159,12 @@ static void blit_task_entry(void* arg) {
         while (tpk_display_picture_busy(dst)) {
             vTaskDelay(1);
         }
-        const uint16_t* src = staging;
+        const uint16_t* src = blit_src;
         for (int i = 0; i < HL_RENDER_WIDTH * HL_RENDER_HEIGHT; i++) {
             const uint16_t p = src[i];
             dst[i]           = blit_major[p >> 8] | blit_minor[p & 0xFF];
         }
+        xSemaphoreGive(blit_read);  // the engine may draw again
         tpk_display_present_async(dst);
         current ^= 1;
         xSemaphoreGive(blit_free);
@@ -183,36 +189,48 @@ qboolean R_BlitScreenHook(const uint16_t* src, const uint16_t* major, const uint
     if (pictures[0] == NULL || width != HL_RENDER_WIDTH || height != HL_RENDER_HEIGHT) {
         return false;
     }
-    const size_t bytes = (size_t)width * height * sizeof(uint16_t);
     if (blit_task == NULL) {
-        staging   = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
         blit_work = xSemaphoreCreateBinary();
         blit_free = xSemaphoreCreateBinary();
-        if (staging == NULL || blit_work == NULL || blit_free == NULL ||
+        blit_read = xSemaphoreCreateBinary();
+        if (blit_work == NULL || blit_free == NULL || blit_read == NULL ||
             xTaskCreatePinnedToCore(blit_task_entry, "hl-blit", BLIT_TASK_STACK, NULL, BLIT_TASK_PRIORITY,
                                     &blit_task, 1) != pdPASS) {
             Con_Printf(S_WARN "%s: no memory, the picture is converted on the engine's core\n", __func__);
-            heap_caps_free(staging);
-            staging = NULL;
             if (blit_work != NULL) {
                 vSemaphoreDelete(blit_work);
             }
             if (blit_free != NULL) {
                 vSemaphoreDelete(blit_free);
             }
-            blit_work = blit_free = NULL;
-            blit_task             = NULL;
+            if (blit_read != NULL) {
+                vSemaphoreDelete(blit_read);
+            }
+            blit_work = blit_free = blit_read = NULL;
+            blit_task                         = NULL;
             return false;
         }
         xSemaphoreGive(blit_free);
     }
-    xSemaphoreTake(blit_free, portMAX_DELAY);  // the last picture is converted
+    R_BeginFrameHook();                        // a blit without a frame in between
+    xSemaphoreTake(blit_free, portMAX_DELAY);  // the last picture is presented
     memcpy(blit_major, major, sizeof(blit_major));
     memcpy(blit_minor, minor, sizeof(blit_minor));
-    memcpy(staging, src, bytes);
+    blit_src     = src;
+    blit_pending = true;
     xSemaphoreGive(blit_work);
     hl_frame_done();
     return true;
+}
+
+// The start of the engine's next frame (patch 0033): wait until blit_task
+// has read vid.buffer. The game's own work since the blit (server, client,
+// sound) usually covers the conversion.
+void R_BeginFrameHook(void) {
+    if (blit_pending) {
+        xSemaphoreTake(blit_read, portMAX_DELAY);
+        blit_pending = false;
+    }
 }
 
 ref_window_type_t R_GetWindowHandle(void** handle, ref_window_type_t type) {
