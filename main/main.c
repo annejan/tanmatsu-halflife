@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "badge_hid_host.h"
 #include "bsp/device.h"
@@ -32,6 +33,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hl_port.h"
+#include "tpk_profiler.h"
 #include "nvs_flash.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
@@ -73,9 +75,22 @@ static esp_err_t mount_sd_card(void) {
 }
 
 // Leave to the launcher in the order the SNES port worked out.
+// With /sd/halflife/profile.on on the card, not empty, the engine task is sampled
+// and the last minute before leaving goes to PROFILE_FILE, for
+// port-kit/tools/profile_report.py (with build/tanmatsu/valve.ovl.elf for
+// the game code).
+#define PROFILE_TRIGGER SD_ROOT "/halflife/profile.on"
+#define PROFILE_FILE    SD_ROOT "/halflife/profile.bin"
+static bool profiling;
+
 void hl_leave(void) {
     tpk_crashlog_pause(true);
     ESP_LOGI(TAG, "Leaving");
+    if (profiling) {
+        profiling = false;
+        tpk_profiler_stop(PROFILE_FILE);
+        ESP_LOGI(TAG, "Profile written to " PROFILE_FILE);
+    }
     tpk_sdlog_flush();
     tpk_audio_stop();
     if (!tpk_display_present_wait_ms(500)) {
@@ -264,10 +279,17 @@ void app_main(void) {
     }
 
     tpk_crashlog_watch();
-    if (xTaskCreatePinnedToCoreWithCaps(engine_task, "hl-engine", ENGINE_STACK, NULL, 5, NULL, 0,
+    TaskHandle_t engine = NULL;
+    if (xTaskCreatePinnedToCoreWithCaps(engine_task, "hl-engine", ENGINE_STACK, NULL, 5, &engine, 0,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGE(TAG, "No memory for the engine's task");
         hl_leave();
+    }
+    struct stat trigger;
+    if (stat(PROFILE_TRIGGER, &trigger) == 0 && trigger.st_size > 0) {  // emptied: off
+        profiling = true;
+        tpk_profiler_start(engine, 0);
+        ESP_LOGI(TAG, "Profiling the engine task (" PROFILE_TRIGGER ")");
     }
     heartbeat();
 }

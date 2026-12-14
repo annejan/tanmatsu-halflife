@@ -19,7 +19,7 @@
 # archive, where linker.lf can move its .bss to PSRAM.
 
 set(requires badge-bsp esp_timer esp_app_format esp_hw_support esp_mm freertos fatfs sdmmc lwip
-    tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog)
+    tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog tpk_profiler)
 
 if(CMAKE_BUILD_EARLY_EXPANSION)
     idf_component_register(PRIV_REQUIRES ${requires})

@@ -33,6 +33,7 @@
 #include "freertos/semphr.h"
 #include "hl_port.h"
 #include "sdmmc_cmd.h"
+#include "tpk_profiler.h"
 
 static const char TAG[] = "halflife";
 
@@ -82,6 +83,8 @@ ssize_t __wrap_read(int fd, void* buf, size_t count) {
     const int64_t start = esp_timer_get_time();
     ssize_t       done;
 
+    tpk_profiler_io = TPK_PROFILER_IO_READ;
+
     if (count < HL_BOUNCE_MIN || (((uintptr_t)buf + head_bytes(fd)) & (ALIGN - 1)) == 0 || !bounce_ready()) {
         done = __real_read(fd, buf, count);
     } else {
@@ -113,6 +116,7 @@ ssize_t __wrap_read(int fd, void* buf, size_t count) {
         read_bytes += done;
     }
     read_us += esp_timer_get_time() - start;
+    tpk_profiler_io = TPK_PROFILER_IO_NONE;
     return done;
 }
 

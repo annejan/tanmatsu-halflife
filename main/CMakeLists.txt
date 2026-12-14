@@ -16,6 +16,7 @@ idf_component_register(
 		tpk_audio
 		tpk_sdlog
 		tpk_crashlog
+		tpk_profiler
 	INCLUDE_DIRS
 		"."
 )
