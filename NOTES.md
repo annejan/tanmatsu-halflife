@@ -536,6 +536,23 @@ change (old level's models stay until the new level is loaded). Patch
 - Build 16 (patch 0020): FILE_COPY_SIZE 64 KB (FS_FileCopy copies in
   chunks). Not yet on the badge.
 
+### Builds 17 and 18 (2026-12-14): unattended save test, aligned DMA
+
+- Unattended test: `/sd/halflife/valve/joystick.cfg` (valve.rc execs it,
+  the pak has none) loads c1a0, `save quick`, loads c2a1, `load quick`,
+  quits. Emptied after each run (no delete tool). Builds 17 and 18 pass:
+  the save fix of build 16 holds, Host_Main returns 0.
+- Build 17 (patch 0021): c1a0 screenshot from the badge looks right.
+  c2a1 at about 8 fps, its level heap full (55 KB free), main 1.47 MB free.
+- Build 18: the human: "DMA only works in 128 byte blocks". FATFS copies
+  the head of a read up to the next sector boundary from its own buffer,
+  then DMAs whole sectors to destination + head: that address must be on
+  128 bytes, not the destination. The read wrapper now checks buf + head.
+  Same script: 37.5 MB read in 5.7 s (6.6 MB/s), build 17: 16.6 s (2.3
+  MB/s). Loading the save: level loaded at 4.42 s (6.62), client connected
+  at 2.53 s (9.41). c2a1 client connected at 16.5 s with about 1 s of reads:
+  the rest is CPU.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -627,3 +644,15 @@ change (old level's models stay until the new level is loaded). Patch
 - A load that does not draw (menu set-up, a level) can pass the stall
   detector's 30 s on the card: count file opens as progress too. Source:
   build 3, `port/hl_cwd.c`. Badge: yes. Belongs: diagnostics.md.
+- FATFS DMAs the whole sectors of a read to destination + (bytes to the
+  next sector boundary of the file position), so a read wrapper must align
+  that address to 128, not the destination: with only the destination
+  aligned, Half-Life read at 2.3 MB/s, with the head counted at 6.6 MB/s.
+  Source: components/xash3d/port/hl_fastread.c, head_bytes() (15a6ca6);
+  the human: "DMA only works in 128 byte blocks". Badge: yes. Belongs:
+  storage-memory.md, "Read speed".
+- An unattended test without new code: a config file that the game's own
+  startup script execs but its data lacks (Half-Life: joystick.cfg from
+  valve.rc), put on the card for the run and emptied after it. Source:
+  NOTES.md, builds 17 and 18. Badge: yes. Belongs: tanmatsu
+  references/unattended.md.
