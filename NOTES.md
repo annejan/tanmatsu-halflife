@@ -633,6 +633,34 @@ across runs even though the frame time is noisy (monsters move).
 - Build 28 did not start at all: see the lesson about AppFS and stale cache
   lines. Build 29 adds the fix (`main/entry.c`).
 
+### Builds 30 to 34 (2026-12-14): big maps, and saves that survive a rebuild
+
+- Memory run over the 16 biggest maps (build 29; `joystick.cfg` with
+  `map <name>` and 200 frames each): c1a1f to c1a0b load, the level heap is
+  full on the c1a1 and c1a2 maps (largest free block 528 bytes) and PSRAM
+  falls to 95-250 KB. c5a1 then failed to read its 2.62 MB map file.
+- Builds 30 and 31 dump the level heap when a big block does not fit, by
+  pool and allocation site (zone.c's block headers; patch 0027 exports the
+  pool names). At c5a1: 9.9 MB free in pieces, cut by 53 small blocks of
+  HUD and effect sprites (live for the whole game, loaded as models into
+  the level heap) and by the client's 1.5 MB entity array, made again for
+  every level.
+- Build 32: sprites stay out of the level heap (patch 0028), and the level
+  heap starts with a fixed 1500 KB slot for the entity array
+  (port/hl_arenas.c). c5a1's map file then loads; c5a1 runs out later, on
+  a 256 KB sky texture with 510 KB of PSRAM free: the big maps need less
+  memory overall, still open.
+- Build 33: the dump is sorted by size and also walks the main PSRAM heap.
+- Build 34: every save from an older build crashed on load (store access
+  fault in `CAmbientGeneric::RampThink`). The static engine saves think,
+  touch, use and blocked functions as `ofs:<offset from GameInit>`. Now
+  `link_overlay.py` appends a table of the server's 1576 callback functions
+  (address, FNV-1a of the mangled name) to `valve.ovl`, and patch 0029
+  routes the engine's lookups to it: a save keeps `hl:<hash>`. On the
+  badge a fresh save loads; a save from before build 34 loads with its
+  entities' functions dropped and the game then hung (the P4 stuck before
+  an app ran, JTAG could not recover it). Saves before build 34 are lost.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -751,3 +779,6 @@ across runs even though the frame time is noisy (monsters move).
   Badge: yes. Belongs: storage-memory.md, "Read speed".
 - The AppFS bootloader can leave stale flash cache lines. Before it starts an app it maps the app's file at 0x40000000 to read the segment headers, then maps the segments where they belong (badgeteam/appfs 2.1.0, `bootloader_main/appfs_flashfunctions_wrapper.c`, `mmap_and_start_app`). Its invalidation does not reach every line. In Half-Life build 28 the header of segment 4 was at file offset 0x1a6438, and the app's `g_mmu_mem_regions` at 0x401a6404, in the same line: `esp_mmu_map_init` read image bytes as a region size and asserted (`assert failed: 0x4012883a`), before the first log line, and the badge went back to the launcher. The line that goes stale lies a few KB before the end of DROM, and what sits there changes with each build: any app can hit it after an unrelated change. Fix in the app: an entry point in IRAM that calls `Cache_Invalidate_Addr(CACHE_MAP_MASK, SOC_IROM_LOW, 4 MB)` and then `call_start_cpu0`, linked with `-Wl,-e,hl_call_start_cpu0` (tanmatsu-halflife `main/entry.c`, `main/CMakeLists.txt`). Flash lines are never dirty, so dropping them is safe. Source: build 28/29 boot logs. Badge: yes. Belongs: port-game `symptoms/9-install.md` (app returns to the launcher at once) and the tanmatsu skill.
 - To see why an app goes straight back to the launcher, open the P4's tty within a second of `app_start` and read for about 10 s: the panic of the app's first boot comes before the launcher's own log. `console_read` started after the boot only sees the launcher. Source: build 28. Badge: yes. Belongs: tanmatsu `references/serial.md`.
+
+- A static Xash3D build saves entity functions as offsets from GameInit (`XASH_ALLOW_SAVERESTORE_OFFSETS`, `COM_OffsetNameForFunction`), so any change that moves the game code breaks every older save, with a crash in some think function. Give saves a name that survives: tanmatsu-halflife appends a table of (address, hash of the mangled name) to the overlay and answers the engine's lookups from it (patch 0029, `port/hl_overlay.c`, `overlay/link_overlay.py`). Source: build 32 and 34. Badge: yes. Belongs: port-game `symptoms/3-crash-at-load.md` and `storage-memory.md` (saves).
+- A heap dump grouped by allocation site finds what cuts an arena into pieces: Xash3D's zone.c header holds the file, line and pool of each block; `multi_heap_walk` and `heap_caps_walk` visit them (tanmatsu-halflife `port/hl_arenas.c`). Here 3 KB of long-lived sprite blocks kept a 2.62 MB map file out of 9.9 MB free. Source: build 31. Badge: yes. Belongs: port-game `diagnostics.md`.
