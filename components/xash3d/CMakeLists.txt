@@ -85,6 +85,10 @@ set(xash_defines
     # TriAPI texture coordinates in float, not double (patch 0022): about
     # 8% of play in c2a1 went to the ROM's soft double functions.
     XASH_SOFT_FLOAT_TEXCOORD=1
+    # Faster level loads (patch 0023): FAT ignores case, so no folder
+    # listing per lookup; submodel origins from one pass over the entities.
+    XASH_FS_CASE_INSENSITIVE=1
+    XASH_MODEL_ORIGIN_TABLE=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
     # blocks of its size at once.

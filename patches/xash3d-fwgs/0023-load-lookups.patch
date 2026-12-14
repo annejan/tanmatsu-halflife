@@ -1,0 +1,170 @@
+diff --git a/filesystem/dir.c b/filesystem/dir.c
+--- a/filesystem/dir.c	2026-12-14 17:59:52.797375897 +0100
++++ b/filesystem/dir.c	2026-12-14 18:00:00.993280461 +0100
+@@ -55,7 +55,10 @@
+ 
+ static qboolean Platform_GetDirectoryCaseSensitivity( const char *dir )
+ {
+-#if XASH_WIN32 || XASH_PSVITA || XASH_NSWITCH
++#if XASH_WIN32 || XASH_PSVITA || XASH_NSWITCH || XASH_FS_CASE_INSENSITIVE
++	// XASH_FS_CASE_INSENSITIVE: a port on FAT (FatFs matches names without
++	// case); otherwise each lookup of a file that is only in a package lists
++	// the whole folder again
+ 	return false;
+ #elif XASH_ANDROID
+ 	// on Android, doing code below causes crash in MediaProviderGoogle.apk!libfuse_jni.so
+diff --git a/engine/common/mod_bmodel.c b/engine/common/mod_bmodel.c
+--- a/engine/common/mod_bmodel.c	2026-12-14 17:59:52.801234916 +0100
++++ b/engine/common/mod_bmodel.c	2026-12-14 18:00:00.994189663 +0100
+@@ -1384,6 +1384,108 @@
+ 	}
+ }
+ 
++#if XASH_MODEL_ORIGIN_TABLE
++static int Mod_SubmodelNumber( const char *token )
++{
++	// only "*N" as Q_snprintf( "*%i" ) writes it can match a submodel name
++	if( token[0] != '*' || token[1] < '1' || token[1] > '9' )
++		return -1;
++
++	for( const char *p = token + 2; *p; p++ )
++	{
++		if( *p < '0' || *p > '9' || p - token > 9 )
++			return -1;
++	}
++
++	return Q_atoi( token + 1 );
++}
++
++/*
++=================
++Mod_ModelOrigins
++
++Mod_FindModelOrigin for every submodel in one pass over the entities: the
++same results, without parsing all entities once per submodel. As there, the
++first entity that names a submodel gives its origin, and a submodel that no
++entity names gets the origin of the last entity
++=================
++*/
++static vec3_t *Mod_ModelOrigins( const char *entities, int count )
++{
++	if( !entities || count <= 1 )
++		return NULL;
++
++	vec3_t *origins = calloc( count, sizeof( *origins ));
++	byte *found = calloc( count, 1 );
++
++	if( !origins || !found )
++	{
++		free( origins );
++		free( found );
++		return NULL;
++	}
++
++	char	*pfile = (char *)entities;
++	string	keyname;
++	char	token[2048];
++	vec3_t	origin;
++
++	VectorClear( origin );
++
++	while(( pfile = COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
++	{
++		int model = -1;
++
++		if( token[0] != '{' )
++			Host_Error( "%s: found %s when expecting {\n", __func__, token );
++
++		VectorClear( origin );
++
++		while( 1 )
++		{
++			// parse key
++			if(( pfile = COM_ParseFile( pfile, token, sizeof( token ))) == NULL )
++				Host_Error( "%s: EOF without closing brace\n", __func__ );
++			if( token[0] == '}' ) break; // end of desc
++
++			Q_strncpy( keyname, token, sizeof( keyname ));
++
++			// parse value
++			if(( pfile = COM_ParseFile( pfile, token, sizeof( token ))) == NULL )
++				Host_Error( "%s: EOF without closing brace\n", __func__ );
++
++			if( token[0] == '}' )
++				Host_Error( "%s: closing brace without data\n", __func__ );
++
++			if( !Q_stricmp( keyname, "model" ))
++			{
++				int n = Mod_SubmodelNumber( token );
++				if( n > 0 && n < count && !found[n] )
++					model = n;
++			}
++
++			if( !Q_stricmp( keyname, "origin" ))
++				Q_atov( origin, token, 3 );
++		}
++
++		if( model > 0 )
++		{
++			found[model] = 1;
++			VectorCopy( origin, origins[model] );
++		}
++	}
++
++	for( int i = 1; i < count; i++ )
++	{
++		if( !found[i] )
++			VectorCopy( origin, origins[i] );
++	}
++
++	free( found );
++	return origins;
++}
++#endif
++
+ /*
+ ==================
+ Mod_CheckWaterAlphaSupport
+@@ -2149,6 +2251,10 @@
+ 
+ 	mod->numframes = 2;	// regular and alternate animation
+ 
++#if XASH_MODEL_ORIGIN_TABLE
++	vec3_t *origins = Mod_ModelOrigins( world->entities, mod->numsubmodels );
++#endif
++
+ 	// set up the submodels
+ 	for( int i = 0; i < mod->numsubmodels; i++ )
+ 	{
+@@ -2186,8 +2292,18 @@
+ 		{
+ 			char temp[MAX_VA_STRING];
+ 
+-			Q_snprintf( temp, sizeof( temp ), "*%i", i );
+-			Mod_FindModelOrigin( world->entities, temp, bm->origin );
++#if XASH_MODEL_ORIGIN_TABLE
++			if( origins )
++			{
++				if( VectorIsNull( bm->origin ))
++					VectorCopy( origins[i], bm->origin );
++			}
++			else
++#endif
++			{
++				Q_snprintf( temp, sizeof( temp ), "*%i", i );
++				Mod_FindModelOrigin( world->entities, temp, bm->origin );
++			}
+ 
+ 			// mark models that have origin brushes
+ 			if( !VectorIsNull( bm->origin ))
+@@ -2228,6 +2344,10 @@
+ 		}
+ 	}
+ 
++#if XASH_MODEL_ORIGIN_TABLE
++	free( origins );
++#endif
++
+ 	if( bmod->clipnodes_out != NULL )
+ 		Mem_Free( bmod->clipnodes_out );
+ }
