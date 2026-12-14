@@ -75,13 +75,17 @@ set(xash_defines
     XASH_GAME_OVERLAY=${hl_game_overlay}
     # Memory for the game overlay (1.23 MB of PSRAM, build 12):
     SEPARATE_BLIT                           # two 256-entry tables, not 384 KB (patch 0014)
-    "XASH_SOFT_SURFCACHE_SIZE=(1280*1024)"  # was 1.87 MB at 400x240 (patch 0015)
+    "XASH_SOFT_SURFCACHE_SIZE=(1024*1024)"  # was 1.87 MB at 400x240 (patch 0015)
+    # 128 bytes for each of the 1024 texture names, not 256 (patch 0017):
+    # the longest name loaded on the tram ride and in c2a1 had 45 characters.
+    XASH_SOFT_IMAGE_NAME_LEN=128
     DEFAULT_MAX_TENTS=300                   # was 500, x1724 bytes (patch 0015)
     DEFAULT_MAX_PARTICLES=2048              # was 4096, x56 bytes (patch 0015)
-    # Each level's world model and textures in a heap of their own
-    # (patch 0012, port/hl_levelheap.c): after two level changes the main
-    # heap was cut into pieces too small for c0a0c's lighting (build 9).
-    XASH_LEVEL_HEAP=1
+    # Heaps by lifetime (patch 0012, port/hl_arenas.c): a level heap for
+    # models, their textures and the client's entity arrays, a sound heap
+    # for the sound cache and files read whole. In one heap, level changes
+    # cut it into pieces too small for c0a0c's lighting (builds 9, 13).
+    XASH_MEM_ARENAS=1
     XASH_MINIZ=1
     MINIZ_NO_ARCHIVE_APIS
     "ALLOCA_H=<alloca.h>"
@@ -158,7 +162,7 @@ set(port_srcs
     port/hl_libc.c
     port/hl_net.c
     port/hl_cwd.c
-    port/hl_levelheap.c
+    port/hl_arenas.c
 )
 if(HL_GAME_OVERLAY)
     list(APPEND port_srcs port/hl_overlay.c)

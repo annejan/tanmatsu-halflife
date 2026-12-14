@@ -1,0 +1,173 @@
+diff --git a/engine/common/zone.c b/engine/common/zone.c
+index a0d9c23..a6d6530 100644
+--- a/engine/common/zone.c
++++ b/engine/common/zone.c
+@@ -95,6 +95,93 @@ typedef struct mempool_s
+ 	char               name[64];      // name of the pool
+ } mempool_t;
+ 
++#if XASH_MEM_ARENAS
++// Heaps of their own for data of one lifetime (the platform provides them,
++// Sys_ArenaAlloc returns NULL when one is full):
++//
++// MEM_ARENA_LEVEL holds what one level holds: every model's pool (the
++// world, studio models and sprites, all freed at a level change), what
++// ref_soft makes while a model loads (its textures, freed with it), the
++// client's big entity arrays, and the file a model is read from. It is
++// nearly empty at each level change, so the next map's big arrays find
++// room however the main heap is cut up.
++//
++// MEM_ARENA_SOUND holds the sounds (the sound cache frees and loads them
++// during play) and the other files read whole.
++//
++// The main heap keeps what lives for the whole game. When a heap is full,
++// the allocation goes to the main heap, and from there to the others.
++enum { MEM_ARENA_MAIN = 0, MEM_ARENA_LEVEL, MEM_ARENA_SOUND };
++void *Sys_ArenaAlloc( int arena, size_t size );
++void *Sys_ArenaRealloc( void *ptr, size_t size );
++void Sys_ArenaFree( void *ptr );
++qboolean Sys_ArenaOwns( const void *ptr );
++extern int mod_loading; // model.c: how many model loaders run
++
++#define MEM_LEVEL_POOL          BIT( 27 ) // every allocation of the pool
++#define MEM_LEVEL_WHILE_LOADING BIT( 28 ) // while a model loads
++#define MEM_LEVEL_BIG           BIT( 29 ) // blocks of MEM_LEVEL_BIG_SIZE and more
++#define MEM_SOUND_POOL          BIT( 30 )
++#define MEM_FILES_POOL          BIT( 31 ) // level while a model loads, else sound
++#define MEM_LEVEL_BIG_SIZE      ( 64 * 1024 )
++
++static int Mem_PickArena( const mempool_t *pool, size_t size )
++{
++	if( FBitSet( pool->flags, MEM_LEVEL_POOL ))
++		return MEM_ARENA_LEVEL;
++	if( FBitSet( pool->flags, MEM_LEVEL_BIG ) && size >= MEM_LEVEL_BIG_SIZE )
++		return MEM_ARENA_LEVEL;
++	if( FBitSet( pool->flags, MEM_LEVEL_WHILE_LOADING ) && mod_loading > 0 )
++		return MEM_ARENA_LEVEL;
++	if( FBitSet( pool->flags, MEM_FILES_POOL ))
++		return mod_loading > 0 ? MEM_ARENA_LEVEL : MEM_ARENA_SOUND;
++	if( FBitSet( pool->flags, MEM_SOUND_POOL ))
++		return MEM_ARENA_SOUND;
++	return MEM_ARENA_MAIN;
++}
++#endif // XASH_MEM_ARENAS
++
++static void *Mem_BlockAlloc( const mempool_t *pool, size_t size )
++{
++#if XASH_MEM_ARENAS
++	void *ptr;
++	int arena = Mem_PickArena( pool, size );
++
++	if( arena != MEM_ARENA_MAIN && ( ptr = Sys_ArenaAlloc( arena, size )) != NULL )
++		return ptr;
++	if(( ptr = Q_malloc( size )) != NULL )
++		return ptr;
++	if( arena != MEM_ARENA_SOUND && ( ptr = Sys_ArenaAlloc( MEM_ARENA_SOUND, size )) != NULL )
++		return ptr;
++	if( arena != MEM_ARENA_LEVEL )
++		return Sys_ArenaAlloc( MEM_ARENA_LEVEL, size );
++	return NULL;
++#else
++	return Q_malloc( size );
++#endif
++}
++
++static void *Mem_BlockRealloc( void *ptr, size_t size )
++{
++#if XASH_MEM_ARENAS
++	if( Sys_ArenaOwns( ptr ))
++		return Sys_ArenaRealloc( ptr, size );
++#endif
++	return Q_realloc( ptr, size );
++}
++
++static void Mem_BlockFree( void *ptr )
++{
++#if XASH_MEM_ARENAS
++	if( Sys_ArenaOwns( ptr ))
++	{
++		Sys_ArenaFree( ptr );
++		return;
++	}
++#endif
++	Q_free( ptr );
++}
++
+ static mempool_t *poolchain = NULL; // critical stuff
+ static size_t poolcount = 0;
+ 
+@@ -254,7 +341,7 @@ void *_Mem_Alloc( poolhandle_t poolptr, size_t size, qboolean clear, const char
+ 	if( FBitSet( pool->flags, MEM_SMALL_ALLOC_OPT ) && size <= MEM_SMALL_MAX )
+ 	{
+ 		size_t blocksize = sizeof( memheader_small_t ) + size + sizeof( byte );
+-		memheader_small_t *mem = Q_malloc( blocksize );
++		memheader_small_t *mem = Mem_BlockAlloc( pool, blocksize );
+ 
+ 		if( mem == NULL )
+ 		{
+@@ -274,7 +361,7 @@ void *_Mem_Alloc( poolhandle_t poolptr, size_t size, qboolean clear, const char
+ 	else
+ 	{
+ 		size_t blocksize = sizeof( memheader_t ) + size + sizeof( byte );
+-		memheader_t *mem = Q_malloc( blocksize );
++		memheader_t *mem = Mem_BlockAlloc( pool, blocksize );
+ 
+ 		if( mem == NULL )
+ 		{
+@@ -311,7 +398,7 @@ static void Mem_FreeBlockBig( memheader_t *mem, const char *filename, int fileli
+ 	Mem_PoolSubtract( pool, mem->size, sizeof( memheader_t ) + mem->size + sizeof( byte ));
+ 	Mem_PoolUnlinkAllocBig( pool, mem );
+ 
+-	Q_free( mem );
++	Mem_BlockFree( mem );
+ }
+ 
+ static void Mem_FreeBlockSmall( memheader_small_t *mem, const char *filename, int fileline )
+@@ -332,7 +419,7 @@ static void Mem_FreeBlockSmall( memheader_small_t *mem, const char *filename, in
+ 	Mem_PoolSubtract( pool, mem->size, sizeof( memheader_small_t ) + mem->size + sizeof( byte ));
+ 	Mem_PoolUnlinkAllocSmall( pool, mem );
+ 
+-	Q_free( mem );
++	Mem_BlockFree( mem );
+ }
+ 
+ void _Mem_Free( void *data, const char *filename, int fileline )
+@@ -420,7 +507,7 @@ void *_Mem_Realloc( poolhandle_t poolptr, void *data, size_t size, qboolean clea
+ 
+ 		// stays small, shrink/grow within the small layout
+ 		uintptr_t oldmem = (uintptr_t)mem;
+-		mem = Q_realloc( mem, sizeof( memheader_small_t ) + size + sizeof( byte ));
++		mem = Mem_BlockRealloc( mem, sizeof( memheader_small_t ) + size + sizeof( byte ));
+ 
+ 		if( mem == NULL )
+ 		{
+@@ -463,7 +550,7 @@ void *_Mem_Realloc( poolhandle_t poolptr, void *data, size_t size, qboolean clea
+ 			return data;
+ 
+ 		uintptr_t oldmem = (uintptr_t)mem;
+-		mem = Q_realloc( mem, sizeof( memheader_t ) + size + sizeof( byte ));
++		mem = Mem_BlockRealloc( mem, sizeof( memheader_t ) + size + sizeof( byte ));
+ 
+ 		if( mem == NULL )
+ 		{
+@@ -502,6 +589,20 @@ static poolhandle_t Mem_InitPool( mempool_t *pool, const char *name, unsigned in
+ 	pool->flags = flags;
+ 	pool->realsize = sizeof( mempool_t );
+ 	Q_strncpy( pool->name, name, sizeof( pool->name ));
++#if XASH_MEM_ARENAS
++	// The model loaders name a model's pool "^2<model name>^7"
++	// (mod_bmodel.c, mod_studio.c, mod_sprite.c, mod_alias.c).
++	if( !Q_strncmp( name, "^2", 2 ))
++		SetBits( pool->flags, MEM_LEVEL_POOL );
++	else if( !Q_strcmp( name, "ref_soft zone" ))
++		SetBits( pool->flags, MEM_LEVEL_WHILE_LOADING );
++	else if( !Q_strcmp( name, "Client Edicts Zone" ))
++		SetBits( pool->flags, MEM_LEVEL_BIG );
++	else if( !Q_strcmp( name, "SoundLib Pool" ))
++		SetBits( pool->flags, MEM_SOUND_POOL );
++	else if( !Q_strcmp( name, "FileSystem Files" ))
++		SetBits( pool->flags, MEM_FILES_POOL );
++#endif
+ 
+ 	return Mem_PoolIndex( pool );
+ }

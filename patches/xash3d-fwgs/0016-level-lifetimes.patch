@@ -1,0 +1,92 @@
+diff --git a/engine/common/model.c b/engine/common/model.c
+--- a/engine/common/model.c	2026-12-14 16:26:49.007634100 +0100
++++ b/engine/common/model.c	2026-12-14 16:26:49.031962606 +0100
+@@ -296,8 +296,22 @@
+ Loads a model into the cache
+ ==================
+ */
++// How many model loaders run (zone.c puts what they allocate in the
++// level's memory, XASH_MEM_ARENAS).
++int mod_loading;
++
++static model_t *Mod_LoadModel_( model_t *mod, qboolean crash );
++
+ static model_t *Mod_LoadModel( model_t *mod, qboolean crash )
+ {
++	mod_loading++;
++	model_t *loaded = Mod_LoadModel_( mod, crash );
++	mod_loading--;
++	return loaded;
++}
++
++static model_t *Mod_LoadModel_( model_t *mod, qboolean crash )
++{
+ 	char		tempname[MAX_QPATH];
+ 	fs_offset_t		length = 0;
+ 	qboolean		loaded, loaded2 = false;
+diff --git a/filesystem/filesystem.c b/filesystem/filesystem.c
+--- a/filesystem/filesystem.c	2026-12-14 16:26:49.011211249 +0100
++++ b/filesystem/filesystem.c	2026-12-14 16:26:49.032764146 +0100
+@@ -29,6 +29,7 @@
+ 
+ fs_globals_t FI;
+ poolhandle_t  fs_mempool;
++poolhandle_t  fs_filepool; // files read whole (FS_LoadFile), a pool of their own
+ char          fs_rootdir[MAX_SYSPATH];
+ searchpath_t *fs_writepath;
+ 
+@@ -91,5 +92,6 @@
+ void FS_InitMemory( void )
+ {
+ 	fs_mempool = Mem_AllocPool( "FileSystem Pool" );
++	fs_filepool = Mem_AllocPool( "FileSystem Files" );
+ 	fs_searchpaths = NULL;
+ }
+diff --git a/filesystem/filesystem_internal.h b/filesystem/filesystem_internal.h
+--- a/filesystem/filesystem_internal.h	2026-12-14 16:26:49.013744011 +0100
++++ b/filesystem/filesystem_internal.h	2026-12-14 16:26:49.034078412 +0100
+@@ -127,6 +127,7 @@
+ extern fs_globals_t FI;
+ extern searchpath_t *fs_writepath, *fs_searchpaths;
+ extern poolhandle_t fs_mempool;
++extern poolhandle_t fs_filepool;
+ extern fs_interface_t g_engfuncs;
+ extern const fs_api_t g_api;
+ 
+diff --git a/filesystem/io.c b/filesystem/io.c
+--- a/filesystem/io.c	2026-12-14 16:26:49.016989215 +0100
++++ b/filesystem/io.c	2026-12-14 16:26:49.034947189 +0100
+@@ -48,7 +48,7 @@
+ 
+ static void *FS_CustomAlloc( size_t size )
+ {
+-	return Mem_Malloc( fs_mempool, size );
++	return Mem_Malloc( fs_filepool, size );
+ }
+ 
+ static void FS_CustomFree( void *data )
+diff --git a/filesystem/searchpath.c b/filesystem/searchpath.c
+--- a/filesystem/searchpath.c	2026-12-14 16:26:49.019375521 +0100
++++ b/filesystem/searchpath.c	2026-12-14 16:26:49.035511462 +0100
+@@ -747,6 +747,7 @@
+ 
+ 	FS_ClearSearchPath(); // release all wad files too
+ 	Mem_FreePool( &fs_mempool );
++	Mem_FreePool( &fs_filepool );
+ }
+ 
+ /*
+diff --git a/ref/soft/r_context.c b/ref/soft/r_context.c
+--- a/ref/soft/r_context.c	2026-12-14 16:26:49.022383659 +0100
++++ b/ref/soft/r_context.c	2026-12-14 16:26:49.036206652 +0100
+@@ -69,7 +69,9 @@
+ 	switch( mod->type )
+ 	{
+ 	case mod_studio:
+-		// Mod_StudioUnloadTextures( mod->cache.data );
++		// The skins are named after their model ("#<model>/<skin>"), so no
++		// other model uses them.
++		Mod_StudioUnloadTextures( mod->cache.data );
+ 		break;
+ 	case mod_alias:
+ 		// Mod_AliasUnloadTextures( mod->cache.data );

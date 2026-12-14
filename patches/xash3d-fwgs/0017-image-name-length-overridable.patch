@@ -1,0 +1,20 @@
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h	2026-12-14 16:30:17.488397828 +0100
++++ b/ref/soft/r_local.h	2026-12-14 16:30:17.498480835 +0100
+@@ -297,9 +297,15 @@
+ #define r_numEntities ( tr.draw_list->num_solid_entities + tr.draw_list->num_trans_entities )
+ #define r_numStatics  ( r_stats.c_client_ents )
+ 
++// One name per texture slot (MAX_TEXTURES of them); a longer name is
++// refused by GL_CheckTexName.
++#ifndef XASH_SOFT_IMAGE_NAME_LEN
++#define XASH_SOFT_IMAGE_NAME_LEN 256
++#endif
++
+ typedef struct image_s
+ {
+-	char           name[256];       // game path, including extension (can be store image programs)
++	char           name[XASH_SOFT_IMAGE_NAME_LEN]; // game path, including extension (can be store image programs)
+ 	word           srcWidth;        // keep unscaled sizes
+ 	word           srcHeight;
+ 	word           width;           // upload width\height

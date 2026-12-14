@@ -163,17 +163,19 @@ static void heartbeat(void) {
         tpk_display_stats_t shown;
         tpk_display_get_stats(&shown);
         const float secs = (float)(now - last_us) / 1e6f;
-        size_t      level_free, level_largest, level_least;
-        hl_level_heap_stats(&level_free, &level_largest, &level_least);
+        size_t      level_free, level_largest, level_least, sound_free, sound_largest, sound_least;
+        hl_arena_stats(HL_ARENA_LEVEL, &level_free, &level_largest, &level_least);
+        hl_arena_stats(HL_ARENA_SOUND, &sound_free, &sound_largest, &sound_least);
         ESP_LOGI(TAG,
                  "alive: %.1f frames/s, %.1f shown, %lu replaced; internal %u free (largest %u), PSRAM %u free "
-                 "(largest %u); level heap %u free (largest %u, least %u)",
+                 "(largest %u); level heap %u free (largest %u, least %u); sound heap %u free (largest %u, least %u)",
                  (frames - last_frames) / secs, (shown.presented - last_shown) / secs, (unsigned long)shown.replaced,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)level_free,
-                 (unsigned)level_largest, (unsigned)level_least);
+                 (unsigned)level_largest, (unsigned)level_least, (unsigned)sound_free, (unsigned)sound_largest,
+                 (unsigned)sound_least);
         last_frames = frames;
         last_shown  = shown.presented;
         last_us     = now;
