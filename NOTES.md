@@ -211,6 +211,65 @@ Sizes (i386, gdb): `cl_entity_t` 1656 B with HISTORY_MAX 16, x1200
 `edict_t` 804 B; `TEMPENTITY` 1724 B x500 (gameinfo `max_tents`, at
 least 300); `particle_t` 56 B x4096.
 
+### Patched, third round (i386, `dummy` video)
+
+Patch set now (regenerated; `git apply` in order on xash3d-fwgs f31b8c3):
+
+- 0001 low memory mode 2 for Half-Life: `MAX_QPATH` 48, and with
+  `XASH_LOW_MEMORY_KEEP_SOUNDS=1` `MAX_SOUNDS` stays 2048. Mode 2's 512
+  breaks sentences: "FS_LoadSound: couldn't load vox/970" (sentence
+  numbers travel as `sound_idx - MAX_SOUNDS_NONSENTENCE`,
+  `sv_game.c:1968`, `cl_parse.c:95`). Unpatched mode 2: 5 warnings in
+  one c2a1 run; with the flag: 0 in two runs; mode 1: 0.
+- 0002 `HISTORY_MAX` overridable (and hlsdk-portable 0001).
+- 0003 ref_soft memory:
+  - `XASH_SOFT_MIPS_WORLD_ONLY`: mips 1 to 3 only for `*.mip`.
+  - `XASH_SOFT_INDEXED_SKINS=1`: a texture without mips keeps 8-bit
+    indexes plus a 256-entry `pixel_t` palette (and one for
+    `alpha_pixels`), exact when it has at most 256 (pixel, alpha) pairs,
+    else it stays 16-bit. The polyset spans (models, sprites, TriAPI) read
+    8-bit only (`SKIN_TEXEL`); a 16-bit texture bound there is indexed
+    when first bound (by the pixel's high byte if over 256 colours).
+    2D pictures, decals and the skybox read either.
+  - `XASH_SOFT_COMPUTED_ALPHA=1`: `BLEND_ALPHA_LOW` computed instead of
+    the 1.5 MB `vid.alphamap`. Bit-exact with the table for all
+    12,884,901,888 inputs (`tools/scout/blendtest/test.c`, 75 s).
+- 0004 `mextrasurf_t` slim. 0005 sound cache limit.
+
+Flags: `-DHISTORY_MAX=16 -DXASH_SOFT_MIPS_WORLD_ONLY -DXASH_SOFT_INDEXED_SKINS=1
+-DXASH_SOFT_COMPUTED_ALPHA=1 -DXASH_MEXTRASURF_SLIM=1 -DXASH_LOW_MEMORY_KEEP_SOUNDS=1
+-DDEFAULT_MAX_EDICTS=900 -DMAX_SFX=2048 -DXASH_SOUND_CACHE_LIMIT=(1536*1024)`,
+`--low-memory-mode=2`.
+
+| Map | Pools | Live in play | Peak |
+|---|---|---|---|
+| c1a0 | 18.73 MB | 21.28 MB | 22.24 MB |
+| c2a1 | 20.48 MB | 22.96 MB | 23.64 MB |
+| c2a5 | 19.71 MB | 22.40 MB | 23.24 MB |
+| c3a2e | 18.18 MB | 20.97 MB | 21.68 MB |
+| c4a2 | 15.51 MB | 18.19 MB | 19.03 MB |
+
+`.bss`: engine 3.89 MB, ref_soft 2.04 MB, game code 0.33 MB: 6.26 MB.
+
+Screenshots (c1a0e, c2a1 with `impulse 101`: models, view model, HUD,
+fonts, sprites) look the same as the unpatched build. Frame-by-frame
+comparison does not work: one build differs from itself between runs,
+even with `host_framerate 0.02` (game randomness).
+
+Budget: 28.4 MB PSRAM free at start (Duke3D) - 6.26 MB `.bss` - about
+1.5 MB display and audio = about 20.6 MB of heap. c2a1 peaks at 23.64
+MB on the host (about 2.5 MB of that outside the pools: SDL, libc, game
+`new`; the badge's share is unknown). **About 3 MB over, on the host
+numbers.** (The Quake 2 port reports a 19.9 MB PSRAM heap pool; why it
+is smaller than Duke3D's 28.4 MB is not known yet.)
+
+Still open, estimated: surface cache 1.5 -> 1.0 MB, sound cache 1.5 ->
+1.0 MB, `max_tents` 300 and `max_particles` 2048 (gameinfo), the badge's
+own blit (`screen`/`screen32`, 384 KB, not needed), `image_t.name[256]`
+(`r_images` 312 KB), PAK'd data (FileSystem pool 0.85 MB), world
+textures in 8-bit (-0.85 MB; the surface builder and `r_scan.c` water
+read them). The real figure needs the badge.
+
 ### Speed
 
 Not measured. GoldSrc is Quake-derived; tanmatsu-quake does 26.8 fps in
@@ -274,6 +333,14 @@ None on the badge.
   of heap that the badge never has. Measure host memory with
   `SDL_VIDEODRIVER=dummy`. Source: massif, this file. Badge: no.
   Belongs: diagnostics.md, "Test on the host first".
+- Xash3D FWGS `--low-memory-mode=2` sets `MAX_SOUNDS` 512, which breaks
+  Half-Life's sentences ("couldn't load vox/970"). Source:
+  `engine/common/protocol.h:194`, scout runs. Badge: no. Belongs:
+  symptoms (wrong or missing speech).
+- A lookup table can be replaced by code proved equal on every input:
+  ref_soft's 1.5 MB alpha table took 75 s to check all 12.9 billion
+  inputs on the host. Source: `tools/scout/blendtest/test.c`. Badge: no.
+  Belongs: symptoms/dead-ends.md or diagnostics.md, "Test on the host first".
 - Xash3D FWGS `ref_soft` keeps every texture as 16-bit with 4 mips; model
   skins alone took 4.75 MB on c4a2. Source: `ref/soft/r_image.c:250-260`.
   Badge: no. Belongs: storage-memory.md.

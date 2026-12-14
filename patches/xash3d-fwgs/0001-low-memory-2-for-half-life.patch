@@ -1,0 +1,38 @@
+diff --git a/common/xash3d_types.h b/common/xash3d_types.h
+index 9b98264..7e17450 100644
+--- a/common/xash3d_types.h
++++ b/common/xash3d_types.h
+@@ -73,7 +73,7 @@ typedef int qboolean;
+ 	#define MAX_QPATH 48
+ 	#define MAX_MODS  16
+ #elif XASH_LOW_MEMORY == 2
+-	#define MAX_QPATH 32 // should be enough for singleplayer
++	#define MAX_QPATH 48 // tanmatsu: 32 drops Half-Life sound paths such as sound/ambience/dronemachine2.wav
+ 	#define MAX_MODS  4
+ #else // !XASH_LOW_MEMORY
+ 	#define MAX_QPATH 64
+diff --git a/engine/common/protocol.h b/engine/common/protocol.h
+index ac16815..38f1063 100644
+--- a/engine/common/protocol.h
++++ b/engine/common/protocol.h
+@@ -180,7 +180,9 @@ GNU General Public License for more details.
+ #undef MAX_VISIBLE_PACKET_VIS_BYTES
+ #undef MAX_EVENTS
+ #undef MAX_MODELS
++#if !XASH_LOW_MEMORY_KEEP_SOUNDS
+ #undef MAX_SOUNDS
++#endif
+ #undef MAX_CUSTOM
+ #undef MAX_DLIGHTS
+ #undef MAX_ELIGHTS
+@@ -191,7 +193,9 @@ GNU General Public License for more details.
+ #define MAX_VISIBLE_PACKET_VIS_BYTES	((MAX_VISIBLE_PACKET + 7) / 8)
+ #define MAX_EVENTS			128
+ #define MAX_MODELS			512
+-#define MAX_SOUNDS			512
++#if !XASH_LOW_MEMORY_KEEP_SOUNDS
++#define MAX_SOUNDS			512 // tanmatsu: Half-Life's sentence numbers go wrong ("couldn't load vox/970")
++#endif
+ #define MAX_CUSTOM			32
+ #define MAX_DLIGHTS			16		// dynamic lights (rendered per one frame)
+ #define MAX_ELIGHTS			32		// entity only point lights

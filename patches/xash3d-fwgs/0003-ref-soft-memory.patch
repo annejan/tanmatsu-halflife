@@ -1,0 +1,649 @@
+diff --git a/ref/soft/r_draw.c b/ref/soft/r_draw.c
+index 5e64fcd..77c8e00 100644
+--- a/ref/soft/r_draw.c
++++ b/ref/soft/r_draw.c
+@@ -57,7 +57,7 @@ static void R_DrawStretchPicImplementation( int x, int y, int w, int h, int s1,
+ 		h = vid.height - y;
+ 	}
+ 
+-	if( !pic->pixels[0] || s1 >= s2 || t1 >= t2 )
++	if( !IMAGE_HAS_DATA( pic ) || s1 >= s2 || t1 >= t2 )
+ 		return;
+ 
+ 	// gEngfuncs.Con_Printf ("pixels is %p\n", pic->pixels[0] );
+@@ -84,6 +84,13 @@ static void R_DrawStretchPicImplementation( int x, int y, int w, int h, int s1,
+ 	else
+ 		buffer = pic->pixels[0];
+ 
++#if XASH_SOFT_INDEXED_SKINS
++	const byte    *buffer8 = pic->index8;
++	const pixel_t *bpal = pic->alpha_pal ? pic->alpha_pal : pic->pal;
++	if( buffer8 && pic->alpha_pal )
++		transparent = true;
++#endif
++
+ 
+ #pragma omp parallel for schedule(static)
+ 	for( int v = 0; v < height; v++ )
+@@ -91,14 +98,23 @@ static void R_DrawStretchPicImplementation( int x, int y, int w, int h, int s1,
+ 		int     alpha1 = vid.alpha;
+ 		pixel_t *dest = vid.buffer + ( y + v ) * vid.rowbytes + x;
+ 		uint    sv = ( skip + v ) * ( t2 - t1 ) / h + t1;
++#if XASH_SOFT_INDEXED_SKINS
++		const byte *source8 = buffer8 ? buffer8 + sv * pic->width + s1 : NULL;
++		pixel_t *source = buffer8 ? NULL : buffer + sv * pic->width + s1;
++#else
+ 		pixel_t *source = buffer + sv * pic->width + s1;
++#endif
+ 
+ 		uint f = 0;
+ 		uint fstep = (( s2 - s1 ) << 16 ) / w;
+ 
+ 		for( uint u = 0; u < w; u++ )
+ 		{
++#if XASH_SOFT_INDEXED_SKINS
++			pixel_t src = source8 ? bpal[source8[f >> 16]] : source[f >> 16];
++#else
+ 			pixel_t src = source[f >> 16];
++#endif
+ 			int     alpha = alpha1;
+ 			f += fstep;
+ 
+diff --git a/ref/soft/r_edge.c b/ref/soft/r_edge.c
+index 235fbe2..2767f89 100644
+--- a/ref/soft/r_edge.c
++++ b/ref/soft/r_edge.c
+@@ -842,6 +842,10 @@ static pixel_t D_SkyboxSample( const vec3_t dir )
+ 	const int tx = Q_min((int)( s * tex->width ), tex->width - 1 );
+ 	const int ty = Q_min((int)( t * tex->height ), tex->height - 1 );
+ 
++#if XASH_SOFT_INDEXED_SKINS
++	if( tex->index8 )
++		return tex->pal[tex->index8[ty * tex->width + tx]];
++#endif
+ 	return tex->pixels[0][ty * tex->width + tx];
+ }
+ 
+diff --git a/ref/soft/r_glblit.c b/ref/soft/r_glblit.c
+index 34189b2..fe1db20 100644
+--- a/ref/soft/r_glblit.c
++++ b/ref/soft/r_glblit.c
+@@ -461,6 +461,7 @@ static void R_BuildBlendMaps( void )
+ 		}
+ 	}
+ 
++#if !XASH_SOFT_COMPUTED_ALPHA
+ 	for( unsigned int i = 0; i < 1024; i++ )
+ 	{
+ 		unsigned int   r, g, b;
+@@ -507,6 +508,7 @@ static void R_BuildBlendMaps( void )
+ 			}
+ 		}
+ 	}
++#endif // !XASH_SOFT_COMPUTED_ALPHA
+ }
+ 
+ static qboolean R_AllocScreen( void );
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+index 4dadfba..44bd6a5 100644
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -40,6 +40,119 @@ image_t *R_GetTexture( unsigned int texnum )
+ 	return &r_images[texnum];
+ }
+ 
++
++#if XASH_SOFT_INDEXED_SKINS
++/*
++=================
++R_ImageFreeIndexed / R_ImageBuildIndexed
++
++tanmatsu: keep a texture without mips as 8-bit indexes into a palette of
++up to 256 (pixel, alpha pixel) pairs. Exact when the texture has at most
++256 such pairs; otherwise, with force, indexed by the high byte of the pixel.
++Without force, pixels[0] and alpha_pixels are freed on success.
++=================
++*/
++static void R_ImageFreeIndexed( image_t *tex )
++{
++	if( tex->index8 )
++		Mem_Free( tex->index8 );
++	if( tex->pal )
++		Mem_Free( tex->pal );
++	if( tex->alpha_pal )
++		Mem_Free( tex->alpha_pal );
++	tex->index8 = NULL;
++	tex->pal = tex->alpha_pal = NULL;
++}
++
++static qboolean R_ImageBuildIndexed( image_t *tex, qboolean force )
++{
++	const size_t   count = (size_t)tex->width * tex->height;
++	const pixel_t *px = tex->pixels[0];
++	const pixel_t *ax = tex->alpha_pixels;
++	uint32_t       slotkey[512];
++	short          slotidx[512];
++	pixel_t        pal[256], apal[256];
++	int            n = 0;
++
++	if( !px || !count )
++		return false;
++
++	byte *idx = Mem_Malloc( r_temppool, count );
++
++	memset( slotidx, -1, sizeof( slotidx ));
++
++	for( size_t i = 0; i < count; i++ )
++	{
++		const uint32_t key = ((uint32_t)px[i] << 16 ) | ( ax ? ax[i] : 0 );
++		uint h = ( key * 2654435761u ) >> 23; // 9 bits
++
++		while( slotidx[h] >= 0 && slotkey[h] != key )
++			h = ( h + 1 ) & 511;
++
++		if( slotidx[h] < 0 )
++		{
++			if( n == 256 )
++			{
++				n = -1;
++				break;
++			}
++			slotkey[h] = key;
++			slotidx[h] = n;
++			pal[n] = px[i];
++			apal[n] = ax ? ax[i] : 0;
++			n++;
++		}
++		idx[i] = (byte)slotidx[h];
++	}
++
++	if( n < 0 )
++	{
++		if( !force )
++		{
++			Mem_Free( idx );
++			return false;
++		}
++
++		// too many colours: index by the high byte, first pixel wins
++		qboolean seen[256] = { 0 };
++
++		for( size_t i = 0; i < count; i++ )
++		{
++			const byte k = px[i] >> 8;
++
++			if( !seen[k] )
++			{
++				seen[k] = true;
++				pal[k] = px[i];
++				apal[k] = ax ? ax[i] : 0;
++			}
++			idx[i] = k;
++		}
++		n = 256;
++	}
++
++	R_ImageFreeIndexed( tex );
++	tex->index8 = idx;
++	tex->pal = Mem_Malloc( r_temppool, 256 * sizeof( pixel_t ));
++	memcpy( tex->pal, pal, n * sizeof( pixel_t ));
++	if( ax )
++	{
++		tex->alpha_pal = Mem_Malloc( r_temppool, 256 * sizeof( pixel_t ));
++		memcpy( tex->alpha_pal, apal, n * sizeof( pixel_t ));
++	}
++
++	if( !force )
++	{
++		Mem_Free( tex->pixels[0] );
++		tex->pixels[0] = NULL;
++		if( tex->alpha_pixels )
++			Mem_Free( tex->alpha_pixels );
++		tex->alpha_pixels = NULL;
++	}
++	return true;
++}
++#endif // XASH_SOFT_INDEXED_SKINS
++
+ /*
+ =================
+ GL_Bind
+@@ -49,6 +162,34 @@ void GAME_EXPORT GL_Bind( int tmu, unsigned int texnum )
+ {
+ 	image_t *image = &r_images[texnum];
+ 
++#if XASH_SOFT_INDEXED_SKINS
++	// the polyset spans read 8-bit skins only: index a 16-bit texture
++	// (a world texture through TriAPI) when it is first bound
++	if( !image->index8 && image->pixels[0] )
++		R_ImageBuildIndexed( image, true );
++
++	r_affinetridesc.pskin = image->index8;
++	r_affinetridesc.pal = image->pal;
++
++	if( vid.rendermode == kRenderNormal )
++		d_pdrawspans = R_PolysetFillSpans8;
++	else if( vid.rendermode == kRenderTransAdd && image->alpha_pal )
++	{
++		r_affinetridesc.pal = image->alpha_pal;
++		d_pdrawspans = R_PolysetDrawSpansTextureAdditive;
++	}
++	else if( vid.rendermode == kRenderTransAdd )
++		d_pdrawspans = R_PolysetDrawSpansAdditive;
++	else if( vid.rendermode == kRenderGlow )
++		d_pdrawspans = R_PolysetDrawSpansGlow;
++	else if( image->alpha_pal )
++	{
++		r_affinetridesc.pal = image->alpha_pal;
++		d_pdrawspans = R_PolysetDrawSpansTextureBlended;
++	}
++	else
++		d_pdrawspans = R_PolysetDrawSpansBlended;
++#else
+ 	if( vid.rendermode == kRenderNormal )
+ 	{
+ 		r_affinetridesc.pskin = image->pixels[0];
+@@ -79,6 +220,7 @@ void GAME_EXPORT GL_Bind( int tmu, unsigned int texnum )
+ 		r_affinetridesc.pskin = image->pixels[0];
+ 		d_pdrawspans = R_PolysetDrawSpansBlended;
+ 	}
++#endif
+ 
+ 	r_affinetridesc.skinwidth = image->width;
+ 	r_affinetridesc.skinheight = image->height;
+@@ -237,8 +379,22 @@ static qboolean GL_UploadTexture( image_t *tex, rgbdata_t *pic )
+ 
+ 	byte *buf = pic->buffer;
+ 
++#if XASH_SOFT_INDEXED_SKINS
++	R_ImageFreeIndexed( tex );
++#endif
++
+ 	int mipCount = 4;
+ 
++#ifdef XASH_SOFT_MIPS_WORLD_ONLY
++	// only world surfaces read mips 1 to 3 (r_surf.c, surfmip);
++	// world and WAD textures are the ones named *.mip
++	{
++		size_t len = Q_strlen( tex->name );
++		if( len < 4 || Q_stricmp( tex->name + len - 4, ".mip" ))
++			mipCount = 1;
++	}
++#endif
++
+ 	// NOTE: only single uncompressed textures can be resamples, no mips, no layers, no sides
+ 	if((( pic->width != tex->width ) || ( pic->height != tex->height )))
+ 		data = GL_ResampleTexture( buf, pic->width, pic->height, tex->width, tex->height, normalMap );
+@@ -291,6 +447,11 @@ static qboolean GL_UploadTexture( image_t *tex, rgbdata_t *pic )
+ 		tex->numMips++;
+ 	}
+ 
++#if XASH_SOFT_INDEXED_SKINS
++	if( mipCount == 1 )
++		R_ImageBuildIndexed( tex, false );
++#endif
++
+ 	return true;
+ }
+ 
+@@ -434,7 +595,7 @@ GL_DeleteTexture
+ static void GL_DeleteTexture( image_t *tex )
+ {
+ 	// already freed?
+-	if( !tex->pixels[0] )
++	if( !IMAGE_HAS_DATA( tex ))
+ 		return;
+ 
+ 	// debug
+@@ -470,6 +631,9 @@ static void GL_DeleteTexture( image_t *tex )
+ 			Mem_Free( tex->pixels[i] );
+ 	if( tex->alpha_pixels )
+ 		Mem_Free( tex->alpha_pixels );
++#if XASH_SOFT_INDEXED_SKINS
++	R_ImageFreeIndexed( tex );
++#endif
+ 
+ 	memset( tex, 0, sizeof( *tex ));
+ }
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+index 7924335..56258fb 100644
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -103,7 +103,9 @@ typedef struct
+ #endif
+ 	byte         addmap[256 * 256];
+ 	byte         modmap[256 * 256];
++#if !XASH_SOFT_COMPUTED_ALPHA
+ 	pixel_t      alphamap[3 * 1024 * 256];
++#endif
+ 	pixel_t      color;
+ 	qboolean     is2d;
+ 	float        offset2d[2];
+@@ -119,6 +121,18 @@ typedef struct
+ 
+ extern viddef_t vid;
+ 
++// tanmatsu: texels of the skin that the polyset spans draw
++#if XASH_SOFT_INDEXED_SKINS
++typedef byte skintexel_t;
++#define SKIN_TEXEL( p ) ( r_affinetridesc.pal[*( p )] )
++#define IMAGE_HAS_DATA( img ) ( ( img )->pixels[0] || ( img )->index8 )
++#else
++typedef pixel_t skintexel_t;
++#define SKIN_TEXEL( p ) ( *( p ))
++#define IMAGE_HAS_DATA( img ) ( ( img )->pixels[0] != NULL )
++#endif
++
++
+ typedef struct
+ {
+ 	ref_viewpass_t rvp;
+@@ -305,6 +319,13 @@ typedef struct image_s
+ 
+ 	pixel_t        *pixels[4];                              // mip levels
+ 	pixel_t        *alpha_pixels;                           // mip levels
++#if XASH_SOFT_INDEXED_SKINS
++	// tanmatsu: a texture without mips can keep its texels as 8-bit indexes
++	// into a palette of pixel_t (pixels[0] and alpha_pixels are then NULL)
++	byte           *index8;
++	pixel_t        *pal;                                    // 256 pixels[0] values
++	pixel_t        *alpha_pal;                              // 256 alpha_pixels values, or NULL
++#endif
+ 
+ 	uint           hashValue;
+ 	struct image_s *nextHash;
+@@ -416,7 +437,11 @@ typedef struct
+ 	void    *pdest;
+ 	short   *pz;
+ 	int     count;
++#if XASH_SOFT_INDEXED_SKINS
++	byte    *ptex;
++#else
+ 	pixel_t *ptex;
++#endif
+ 	int     sfrac, tfrac, light, zi;
+ } spanpackage_t;
+ 
+@@ -732,6 +757,9 @@ typedef struct
+ typedef struct
+ {
+ 	void        *pskin;
++#if XASH_SOFT_INDEXED_SKINS
++	const pixel_t *pal; // pskin is byte indexes into this palette
++#endif
+ 	int         pskindesc;
+ 	int         skinwidth;
+ 	int         skinheight;
+@@ -1063,7 +1091,40 @@ int CL_FxBlend( cl_entity_t *e );
+ 
+ void R_SetUpWorldTransform( void );
+ 
++#if XASH_SOFT_COMPUTED_ALPHA
++// tanmatsu: the alpha blend of ref_soft without its 1.5 MB table, bit-exact
++// with vid.alphamap: src weight ( k + 2 ) / 7 over the screen, src taken by
++// its high byte, screen by its top 10 bits; the screen's low 6 bits pass
++static inline pixel_t R_BlendAlphaLow( unsigned int k, unsigned int src, unsigned int screen )
++{
++	const unsigned int a = k + 2;
++	const unsigned int color = ( screen & 0xffc0 ) | BIT( 5 ) | BIT( 4 ) | BIT( 3 );
++	const unsigned int m = color >> 8, j = color & 0xff;
++	const unsigned int sm = src >> 8;
++	unsigned int r1 = ((( m >> ( 8 - 3 )) << 2 ) & MASK( 5 )) | MOVE_BIT( j, 5, 1 ) | MOVE_BIT( j, 2, 0 );
++	unsigned int g1 = ((( m >> ( 8 - 3 - 3 )) << 3 ) & MASK( 6 )) | MOVE_BIT( j, 7, 2 ) | MOVE_BIT( j, 4, 1 ) | MOVE_BIT( j, 1, 0 );
++	unsigned int b1 = ((( m >> ( 8 - 3 - 3 - 2 )) << 3 ) & MASK( 5 )) | MOVE_BIT( j, 6, 2 ) | MOVE_BIT( j, 3, 1 ) | MOVE_BIT( j, 0, 0 );
++	unsigned int r2 = sm >> 5, g2 = ( sm >> 2 ) & MASK( 3 ), b2 = sm & MASK( 2 );
++	unsigned int r = r1 * ( 7 - a ) / 7 + ( r2 << 2 | BIT( 2 )) * a / 7;
++	unsigned int g = g1 * ( 7 - a ) / 7 + ( g2 << 3 | MASK( 2 )) * a / 7;
++	unsigned int b = b1 * ( 7 - a ) / 7 + ( b2 << 3 | MASK( 2 )) * a / 7;
++
++	if( r > MASK( 5 ))
++		r = MASK( 5 );
++	if( g > MASK( 6 ))
++		g = MASK( 6 );
++	if( b > MASK( 5 ))
++		b = MASK( 5 );
++
++	const unsigned int major = ((( r >> 2 ) & MASK( 3 )) << 5 ) | ((( g >> 3 ) & MASK( 3 )) << 2 ) | (( b >> 3 ) & MASK( 2 ));
++	const unsigned int minor = ( MOVE_BIT( g, 2, 7 ) | MOVE_BIT( b, 2, 6 )); // bits 5..0 come from the screen
++
++	return (pixel_t)( major << 8 | minor | ( screen & 0x3f ));
++}
++#define BLEND_ALPHA_LOW( alpha, src, screen ) R_BlendAlphaLow(( alpha ), ( src ), ( screen ))
++#else
+ #define BLEND_ALPHA_LOW( alpha, src, screen ) ( vid.alphamap[(( alpha ) << 18 ) | ((( src ) & 0xff00 ) << 2 ) | (( screen ) >> 6 )] | (( screen ) & 0x3f ))
++#endif
+ #define BLEND_ALPHA( alpha, src, dst )        ( alpha ) > 3 ? BLEND_ALPHA_LOW( 7 - 1 - ( alpha ), ( dst ), ( src )) : BLEND_ALPHA_LOW(( alpha ) - 1, ( src ), ( dst ))
+ #define BLEND_ADD( src, screen )              vid.addmap[(( src ) & 0xff00 ) | (( screen ) >> 8 )] << 8 | (( screen ) & 0xff ) | ((( src ) & 0xff ) >> 0 );
+ #define BLEND_COLOR( src, color )             vid.modmap[(( src ) & 0xff00 ) | (( color ) >> 8 )] << 8 | (( src ) & ( color ) & 0xff ) | ((( src ) & 0xff ) >> 3 );
+diff --git a/ref/soft/r_polyse.c b/ref/soft/r_polyse.c
+index 9d304f2..624253a 100644
+--- a/ref/soft/r_polyse.c
++++ b/ref/soft/r_polyse.c
+@@ -68,7 +68,8 @@ static int d_aspancount, d_countextrastep;
+ static spanpackage_t *a_spans;
+ static spanpackage_t *d_pedgespanpackage;
+ static int ystart;
+-static pixel_t *d_pdest, *d_ptex;
++static pixel_t *d_pdest;
++static skintexel_t *d_ptex;
+ static short *d_pz;
+ static int d_sfrac, d_tfrac, d_light, d_zi;
+ static int d_ptexextrastep, d_sfracextrastep;
+@@ -90,7 +91,7 @@ static const adivtab_t adivtab[32 * 32] = {
+ #include "adivtab.h"
+ };
+ 
+-static pixel_t *skinend;
++static skintexel_t *skinend;
+ 
+ void (*d_pdrawspans)( spanpackage_t *pspanpackage );
+ 
+@@ -379,7 +380,7 @@ static qboolean R_PolysetCalcGradients( int skinwidth )
+ 
+ 	a_ststepxwhole = skinwidth * ( r_tstepx >> 16 ) + ( r_sstepx >> 16 );
+ 
+-	skinend = (pixel_t *)r_affinetridesc.pskin + r_affinetridesc.skinwidth * r_affinetridesc.skinheight;
++	skinend = (skintexel_t *)r_affinetridesc.pskin + r_affinetridesc.skinwidth * r_affinetridesc.skinheight;
+ 	return true;
+ }
+ 
+@@ -419,7 +420,7 @@ static void R_RasterizeAliasPolySmooth( void )
+ 	ystart = plefttop[1];
+ 	d_aspancount = plefttop[0] - prighttop[0];
+ 
+-	d_ptex = (pixel_t *)r_affinetridesc.pskin + ( plefttop[2] >> 16 )
++	d_ptex = (skintexel_t *)r_affinetridesc.pskin + ( plefttop[2] >> 16 )
+ 		 + ( plefttop[3] >> 16 ) * r_affinetridesc.skinwidth;
+ 
+ 	{
+@@ -515,7 +516,7 @@ static void R_RasterizeAliasPolySmooth( void )
+ 
+ 		ystart = plefttop[1];
+ 		d_aspancount = plefttop[0] - prighttop[0];
+-		d_ptex = (pixel_t *)r_affinetridesc.pskin + ( plefttop[2] >> 16 )
++		d_ptex = (skintexel_t *)r_affinetridesc.pskin + ( plefttop[2] >> 16 )
+ 			 + ( plefttop[3] >> 16 ) * r_affinetridesc.skinwidth;
+ 
+ 		d_sfrac = 0;
+@@ -686,17 +687,17 @@ void R_DrawTriangle( void )
+ 	}
+ }
+ 
+-static inline qboolean R_DrawCheckBounds( pixel_t *lptex )
++static inline qboolean R_DrawCheckBounds( skintexel_t *lptex )
+ {
+-	pixel_t *skin = r_affinetridesc.pskin;
++	skintexel_t *skin = r_affinetridesc.pskin;
+ 	if( lptex - skin < 0 || lptex - skinend >= 0 )
+ 		return false;
+ 	return true;
+ }
+ 
+-static inline qboolean R_PolysetCheckBounds( pixel_t *lptex, int lsfrac, int ltfrac, int lcount )
++static inline qboolean R_PolysetCheckBounds( skintexel_t *lptex, int lsfrac, int ltfrac, int lcount )
+ {
+-	pixel_t *start, *end;
++	skintexel_t *start, *end;
+ 	start = r_affinetridesc.pskin;
+ 	end = skinend;
+ 
+@@ -725,7 +726,7 @@ void R_PolysetDrawSpansBlended( spanpackage_t *pspanpackage )
+ {
+ 	int     lcount;
+ 	pixel_t *lpdest;
+-	pixel_t *lptex;
++	skintexel_t *lptex;
+ 	int     lsfrac, ltfrac;
+ 	int     llight;
+ 	int     lzi;
+@@ -769,7 +770,7 @@ void R_PolysetDrawSpansBlended( spanpackage_t *pspanpackage )
+ 						return;
+ #endif
+ 
+-					pixel_t temp = *lptex; // vid.colormap[*lptex + ( llight & 0xFF00 )];
++					pixel_t temp = SKIN_TEXEL( lptex ); // vid.colormap[*lptex + ( llight & 0xFF00 )];
+ 					int     alpha = vid.alpha;
+ 					temp = BLEND_COLOR( temp, vid.color );
+ 
+@@ -811,7 +812,7 @@ static inline void R_PolysetDrawSpansAdditiveGeneric( spanpackage_t *pspanpackag
+ {
+ 	int     lcount;
+ 	pixel_t *lpdest;
+-	pixel_t *lptex;
++	skintexel_t *lptex;
+ 	int     lsfrac, ltfrac;
+ 	int     llight;
+ 	int     lzi;
+@@ -856,7 +857,7 @@ static inline void R_PolysetDrawSpansAdditiveGeneric( spanpackage_t *pspanpackag
+ 						return;
+ #endif
+ 
+-					pixel_t temp = *lptex; // vid.colormap[*lptex + ( llight & 0xFF00 )];
++					pixel_t temp = SKIN_TEXEL( lptex ); // vid.colormap[*lptex + ( llight & 0xFF00 )];
+ 					qboolean visible;
+ 
+ 					// a texture with alpha keeps it in the top bits, its pixels with none are left out
+@@ -929,7 +930,7 @@ void R_PolysetDrawSpansGlow( spanpackage_t *pspanpackage )
+ {
+ 	int     lcount;
+ 	pixel_t *lpdest;
+-	pixel_t *lptex;
++	skintexel_t *lptex;
+ 	int     lsfrac, ltfrac;
+ 	int     llight;
+ 	int     lzi;
+@@ -972,7 +973,7 @@ void R_PolysetDrawSpansGlow( spanpackage_t *pspanpackage )
+ 					if( !R_DrawCheckBounds( lptex ))
+ 						return;
+ #endif
+-					pixel_t temp = *lptex; // vid.colormap[*lptex + ( llight & 0xFF00 )];
++					pixel_t temp = SKIN_TEXEL( lptex ); // vid.colormap[*lptex + ( llight & 0xFF00 )];
+ 					if( temp != TRANSPARENT_COLOR )
+ 					{
+ 						temp = BLEND_COLOR( temp, vid.color );
+@@ -1014,7 +1015,7 @@ void R_PolysetDrawSpansTextureBlended( spanpackage_t *pspanpackage )
+ {
+ 	int     lcount;
+ 	pixel_t *lpdest;
+-	pixel_t *lptex;
++	skintexel_t *lptex;
+ 	int     lsfrac, ltfrac;
+ 	int     llight;
+ 	int     lzi;
+@@ -1060,7 +1061,7 @@ void R_PolysetDrawSpansTextureBlended( spanpackage_t *pspanpackage )
+ 					if( !R_DrawCheckBounds( lptex ))
+ 						return;
+ #endif
+-					pixel_t temp = *lptex; // vid.colormap[*lptex + ( llight & 0xFF00 )];
++					pixel_t temp = SKIN_TEXEL( lptex ); // vid.colormap[*lptex + ( llight & 0xFF00 )];
+ 
+ 					int     alpha = ( temp >> 13 ) & coloralpha;
+ 					temp = temp << 3;
+@@ -1104,7 +1105,7 @@ void R_PolysetDrawSpans8_33( spanpackage_t *pspanpackage )
+ {
+ 	int     lcount;
+ 	pixel_t *lpdest;
+-	pixel_t *lptex;
++	skintexel_t *lptex;
+ 	int     lsfrac, ltfrac;
+ 	int     llight;
+ 	int     lzi;
+@@ -1139,7 +1140,7 @@ void R_PolysetDrawSpans8_33( spanpackage_t *pspanpackage )
+ 			{
+ 				if(( lzi >> 16 ) >= *lpz )
+ 				{
+-					pixel_t temp = *lptex; // vid.colormap[*lptex + ( llight & 0xFF00 )];
++					pixel_t temp = SKIN_TEXEL( lptex ); // vid.colormap[*lptex + ( llight & 0xFF00 )];
+ 
+ 					if( temp != TRANSPARENT_COLOR )
+ 					{
+@@ -1201,7 +1202,7 @@ void R_PolysetFillSpans8( spanpackage_t *pspanpackage )
+ 		{
+ 			int     lsfrac, ltfrac;
+ 			pixel_t *lpdest;
+-			pixel_t *lptex;
++			skintexel_t *lptex;
+ 			int     llight;
+ 			int     lzi;
+ 			short   *lpz;
+@@ -1228,7 +1229,7 @@ void R_PolysetFillSpans8( spanpackage_t *pspanpackage )
+ 					if( !R_DrawCheckBounds( lptex ))
+ 						return;
+ #endif
+-					pixel_t src = *lptex;
++					pixel_t src = SKIN_TEXEL( lptex );
+ 					if( src != TRANSPARENT_COLOR )
+ 					{
+ 						*lpdest = vid.colormap[( src >> 3 ) | (( llight & 0x1F00 ) << 5 )] | ( src & 7 );
+diff --git a/ref/soft/r_surf.c b/ref/soft/r_surf.c
+index e47e115..f8a41ac 100644
+--- a/ref/soft/r_surf.c
++++ b/ref/soft/r_surf.c
+@@ -976,7 +976,7 @@ static void R_DrawSurfaceDecals( void )
+ 		if( t2 > tex->height )
+ 			t2 = tex->height;
+ 
+-		if( !tex->pixels[0] || s1 >= s2 || t1 >= t2 || !w )
++		if( !IMAGE_HAS_DATA( tex ) || s1 >= s2 || t1 >= t2 || !w )
+ 			continue;
+ 
+ 		if( tex->alpha_pixels )
+@@ -987,6 +987,13 @@ static void R_DrawSurfaceDecals( void )
+ 		else
+ 			buffer = tex->pixels[0];
+ 
++#if XASH_SOFT_INDEXED_SKINS
++		const byte    *buffer8 = tex->index8;
++		const pixel_t *bpal = tex->alpha_pal ? tex->alpha_pal : tex->pal;
++		if( buffer8 && tex->alpha_pal )
++			transparent = true;
++#endif
++
+ 		height = h;
+ 		if( y < 0 )
+ 		{
+@@ -1003,7 +1010,12 @@ static void R_DrawSurfaceDecals( void )
+ 		{
+ 			// int alpha1 = vid.alpha;
+ 			sv = ( skip + v ) * ( t2 - t1 ) / h + t1;
++#if XASH_SOFT_INDEXED_SKINS
++			const byte *source8 = buffer8 ? buffer8 + sv * tex->width + s1 : NULL;
++			source = buffer8 ? NULL : buffer + sv * tex->width + s1;
++#else
+ 			source = buffer + sv * tex->width + s1;
++#endif
+ 
+ 			{
+ 				f = 0;
+@@ -1013,7 +1025,11 @@ static void R_DrawSurfaceDecals( void )
+ 
+ 				for( u = 0; u < w; u++ )
+ 				{
++#if XASH_SOFT_INDEXED_SKINS
++					pixel_t src = source8 ? bpal[source8[f >> 16]] : source[f >> 16];
++#else
+ 					pixel_t src = source[f >> 16];
++#endif
+ 					int     alpha = 7;
+ 					f += fstep;
+ 
