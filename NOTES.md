@@ -409,6 +409,19 @@ change (old level's models stay until the new level is loaded). Patch
 0010 frees them first: peak 21.71 MiB, same warnings. Sound cache 1.5 ->
 1.0 MB. Build 8 has both.
 
+### Builds 8 and 9 (2026-12-14): level changes
+
+- 8 (patch 0010, sound cache 1 MB): Training plays at 12 to 15 fps
+  (2.8 MB PSRAM free). c0a0 loads in 16.2 s. At the change to c0a0a:
+  `_Mem_Alloc: out of memory (alloc size 4.00 Mb at sv_save.c:709)`:
+  the save-restore buffer is one 4 MB block; the largest free block was
+  3.9 MB.
+- 9 (patch 0011, save buffer 1 MB): c0a0 -> c0a0a (16.25 s, 15 to 19
+  fps) -> c0a0b (20.91 s, 12 to 21 fps) pass. The largest free block
+  shrinks at every change: 4.8, 2.75, 1.67 MB; free PSRAM in c0a0b 2.5
+  MB. After "level loaded" another 30 s pass at 0 fps before the first
+  frames (client precache from the card?): to measure.
+
 ## Lessons for the skill
 
 - The AppFS app limit is 50 64K pages (3200K), not the 2048K of the
