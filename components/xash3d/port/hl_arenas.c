@@ -31,16 +31,26 @@ static const char* TAG = "halflife";
 // zone.c's MEM_ARENA_LEVEL and MEM_ARENA_SOUND
 #define ARENAS 3
 
+// The level heap starts with a slot for the client's entity array
+// (cl_game.c, CL_InitEdicts: 900 cl_entity_t, 1490425 bytes with zone.c's
+// header). The array is made again at every level, while the previous
+// level's data is still loaded; on its own in the heap it landed in the
+// middle and cut the free space in two (c5a1 on the badge, build 30). In
+// its slot it stays at one address. A bigger request goes to the heap.
+#define EDICTS_SLOT_MIN  (1024 * 1024)
+#define EDICTS_SLOT_SIZE (1500 * 1024)
+
 typedef struct {
     const char*         name;
     size_t              size;
+    size_t              slot_size;  // at base, before the heap
     multi_heap_handle_t heap;
     uint8_t*            base;
-    bool                tried;
+    bool                tried, slot_used;
 } arena_t;
 
 static arena_t arenas[ARENAS] = {
-    [HL_ARENA_LEVEL] = {.name = "level heap", .size = HL_LEVEL_HEAP_SIZE},
+    [HL_ARENA_LEVEL] = {.name = "level heap", .size = HL_LEVEL_HEAP_SIZE, .slot_size = EDICTS_SLOT_SIZE},
     [HL_ARENA_SOUND] = {.name = "sound heap", .size = HL_SOUND_HEAP_SIZE},
 };
 
@@ -61,7 +71,7 @@ static arena_t* arena_get(int index) {
         ESP_LOGE(TAG, "%s: no %u bytes in PSRAM; its data goes in the main heap", a->name, (unsigned)a->size);
         return NULL;
     }
-    a->heap = multi_heap_register(a->base, a->size);
+    a->heap = multi_heap_register(a->base + a->slot_size, a->size - a->slot_size);
     if (a->heap == NULL) {
         heap_caps_free(a->base);
         a->base = NULL;
@@ -194,6 +204,10 @@ void* Sys_ArenaAlloc(int index, size_t size) {
     if (a == NULL) {
         return NULL;
     }
+    if (a->slot_size && !a->slot_used && size >= EDICTS_SLOT_MIN && size <= a->slot_size) {
+        a->slot_used = true;
+        return a->base;
+    }
     void* ptr = multi_heap_malloc(a->heap, size);
     if (ptr == NULL && size >= 512 * 1024) {
         dump_arena(a, size);
@@ -202,14 +216,30 @@ void* Sys_ArenaAlloc(int index, size_t size) {
 }
 
 void Sys_ArenaFree(void* ptr) {
-    multi_heap_free(arena_of(ptr)->heap, ptr);
+    arena_t* a = arena_of(ptr);
+    if (a->slot_size && ptr == a->base) {
+        a->slot_used = false;
+        return;
+    }
+    multi_heap_free(a->heap, ptr);
 }
 
 // zone.c calls this only for a block an arena holds. When that arena has no
 // room for the new size, the block moves to the main heap.
 void* Sys_ArenaRealloc(void* ptr, size_t size) {
-    arena_t* a     = arena_of(ptr);
-    void*    moved = multi_heap_realloc(a->heap, ptr, size);
+    arena_t* a = arena_of(ptr);
+    if (a->slot_size && ptr == a->base) {
+        if (size <= a->slot_size) {
+            return ptr;
+        }
+        void* moved = malloc(size);
+        if (moved != NULL) {
+            memcpy(moved, ptr, a->slot_size);
+            a->slot_used = false;
+        }
+        return moved;
+    }
+    void* moved = multi_heap_realloc(a->heap, ptr, size);
     if (moved != NULL) {
         return moved;
     }

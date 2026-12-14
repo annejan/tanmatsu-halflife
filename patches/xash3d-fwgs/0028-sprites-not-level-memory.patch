@@ -1,0 +1,16 @@
+diff --git a/engine/common/zone.c b/engine/common/zone.c
+--- a/engine/common/zone.c	2026-12-14 20:10:43.825626026 +0100
++++ b/engine/common/zone.c	2026-12-14 20:10:43.834467657 +0100
+@@ -602,7 +602,11 @@
+ #if XASH_MEM_ARENAS
+ 	// The model loaders name a model's pool "^2<model name>^7"
+ 	// (mod_bmodel.c, mod_studio.c, mod_sprite.c, mod_alias.c).
+-	if( !Q_strncmp( name, "^2", 2 ))
++	// Not sprites: the client loads its HUD and effect sprites once and
++	// keeps them for the whole game, and their small blocks would cut the
++	// level's memory into pieces (the 2.62 MB of c5a1.bsp found no room in
++	// 9.9 MB free on the badge).
++	if( !Q_strncmp( name, "^2", 2 ) && Q_strncmp( name, "^2sprites/", 10 ))
+ 		SetBits( pool->flags, MEM_LEVEL_POOL );
+ 	else if( !Q_strcmp( name, "ref_soft zone" ))
+ 		SetBits( pool->flags, MEM_LEVEL_WHILE_LOADING );
