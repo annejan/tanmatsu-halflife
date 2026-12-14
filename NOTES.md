@@ -5,10 +5,21 @@
 - 2026-12-14: "Do you think this is possible?", then "do it": run the scout
   build (native build of Xash3D FWGS with the software renderer, measure
   size and memory). No engine decision yet, no badge work yet.
+- 2026-12-14, licence: "yeah sounds like a plan" to: the app is the engine
+  only (GPL-3.0); the game code from hlsdk-portable is a separate file on
+  the SD card, loaded at run time (tanmatsu-scummvm plugin pattern); ask
+  FWGS how they see it first, as a cheap check.
 
 ## Decisions
 
-- None yet. Candidate: Xash3D FWGS (GPL-3.0) with `ref_soft` and
+- Licence route: engine in the app, game code (`hl` + client) as an
+  overlay file on the card, built from hlsdk-portable. FWGS does the same
+  on its consoles: the PSP build links only the engine's own parts
+  statically and makes the game libraries separate `.prx` modules
+  (`scripts/waifulib/psp.py:40-42`); the PS4 package carries the hlsdk
+  libraries as separate modules (`Documentation/ps4.md:35`). Asking FWGS
+  is still open: it is a public post, the human's call.
+- Engine not yet settled otherwise. Candidate: Xash3D FWGS (GPL-3.0) with `ref_soft` and
   hlsdk-portable, the game code linked in statically. Not settled with the
   human.
 
@@ -98,6 +109,17 @@ About -13 MB: just inside. World textures in 8-bit with a palette,
 converted when the surface cache builds, would give more room, but it
 changes the renderer.
 
+### Low memory mode 2 (i386, same five maps)
+
+- Engine `.bss` 6.10 -> 3.96 MB: `cl` -1.55 MB, `mod_known` -0.20 MB,
+  `sv_` -0.17 MB, `s_knownSfx` -0.13 MB.
+- Heap: no change (24.75 to 32.30 MB, -0.15 MB at most).
+- It breaks Half-Life: `MAX_QPATH 32` (`common/xash3d_types.h:76`) drops
+  names of 32 characters and more, for example
+  `sound/ambience/dronemachine2.wav`: "Error: Could not load sound", 16 times
+  over the five maps (0 in mode 1). Use mode 2 with `MAX_QPATH` 64
+  (a configure-time change); the `cl` saving does not depend on it.
+
 ### Speed
 
 Not measured. GoldSrc is Quake-derived; tanmatsu-quake does 26.8 fps in
@@ -131,6 +153,10 @@ None on the badge.
   host build's compile commands (`waf build -v`), compile them again with
   riscv32-esp-elf-gcc `-Os -march=rv32imafc_zicsr_zifencei -mabi=ilp32f`,
   and sum `size`. Source: this file, scout. Badge: no. Belongs: choosing.md.
+- Xash3D FWGS `--low-memory-mode=2` sets `MAX_QPATH` 32, too short for
+  Half-Life's sound paths; the log says "Could not load sound". Source:
+  `common/xash3d_types.h:76`, scout run. Badge: no. Belongs:
+  symptoms (no sound for some effects).
 - Xash3D FWGS `ref_soft` keeps every texture as 16-bit with 4 mips; model
   skins alone took 4.75 MB on c4a2. Source: `ref/soft/r_image.c:250-260`.
   Badge: no. Belongs: storage-memory.md.
