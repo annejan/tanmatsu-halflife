@@ -1,0 +1,137 @@
+diff --git a/engine/common/soundlib/soundlib.h b/engine/common/soundlib/soundlib.h
+--- a/engine/common/soundlib/soundlib.h	2026-12-14 16:54:04.266545149 +0100
++++ b/engine/common/soundlib/soundlib.h	2026-12-14 16:54:04.283439995 +0100
+@@ -53,6 +53,13 @@
+ 	uint		flags;		// additional sound flags
+ 	size_t		size;		// sound unpacked size (for bounds checking)
+ 	byte		*wav;		// sound pointer (see sound_type for details)
++#ifdef XASH_SOUND_IN_PLACE
++	// A file buffer that the loader may keep as the sound: it moves the
++	// samples to the buffer's end of a wavdata_t header (packed), so a sound
++	// takes one block of its file's size, not three of its samples' size.
++	const byte	*take;
++	wavdata_t	*packed;
++#endif
+ 
+ 	byte		*tempbuffer;	// for convert operations
+ 	int		cmd_flags;
+diff --git a/engine/client/soundlib/snd_wav.c b/engine/client/soundlib/snd_wav.c
+--- a/engine/client/soundlib/snd_wav.c	2026-12-14 16:54:04.268904654 +0100
++++ b/engine/client/soundlib/snd_wav.c	2026-12-14 16:54:04.284204014 +0100
+@@ -321,9 +321,23 @@
+ 
+ 	// Load the data
+ 	sound.size = sound.samples * sound.width * sound.channels;
+-	sound.wav = Mem_Malloc( host.soundpool, sound.size );
++#ifdef XASH_SOUND_IN_PLACE
++	const size_t data_ofs = iff_dataPtr - buffer;
+ 
+-	memcpy( sound.wav, buffer + (iff_dataPtr - buffer), sound.size );
++	// the known-broken files below are checked against the file as read
++	if( sound.take == buffer && data_ofs >= offsetof( wavdata_t, buffer ) && data_ofs + sound.size <= (size_t)filesize
++		&& !Q_stristr( name, "null.wav" ) && !Q_stristr( name, "_period.wav" ) && !Q_stristr( name, "_comma.wav" ))
++	{
++		sound.packed = (wavdata_t *)buffer;
++		memmove( sound.packed->buffer, buffer + data_ofs, sound.size );
++		sound.wav = sound.packed->buffer;
++	}
++	else
++#endif
++	{
++		sound.wav = Mem_Malloc( host.soundpool, sound.size );
++		memcpy( sound.wav, buffer + (iff_dataPtr - buffer), sound.size );
++	}
+ 
+ 	// swap 16-bit samples from little endian to native
+ 	if( sound.width == 2 )
+diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main.c
+--- a/engine/client/soundlib/snd_main.c	2026-12-14 16:54:04.271740085 +0100
++++ b/engine/client/soundlib/snd_main.c	2026-12-14 16:54:04.284973263 +0100
+@@ -25,11 +25,31 @@
+ 
+ 	sound.wav = NULL;
+ 	sound.size = 0;
++#ifdef XASH_SOUND_IN_PLACE
++	sound.take = NULL;
++	sound.packed = NULL;
++#endif
+ }
+ 
+ static MALLOC_LIKE( FS_FreeSound, 1 ) wavdata_t *SoundPack( void )
+ {
+-	wavdata_t *pack = Mem_Malloc( host.soundpool, sizeof( *pack ) + sound.size );
++#ifdef XASH_SOUND_IN_PLACE
++	wavdata_t *pack = sound.packed;
++
++	if( pack )
++	{
++		// the samples are already in place, behind the header
++		sound.packed = NULL;
++		sound.wav = NULL;
++	}
++	else
++#endif
++	{
++		pack = Mem_Malloc( host.soundpool, sizeof( *pack ) + sound.size );
++		memcpy( pack->buffer, sound.wav, sound.size );
++		Mem_Free( sound.wav );
++		sound.wav = NULL;
++	}
+ 
+ 	pack->size = sound.size;
+ 	pack->loop_start = sound.loopstart;
+@@ -39,10 +59,6 @@
+ 	pack->rate = sound.rate;
+ 	pack->width = sound.width;
+ 	pack->channels = sound.channels;
+-	memcpy( pack->buffer, sound.wav, sound.size );
+-
+-	Mem_Free( sound.wav );
+-	sound.wav = NULL;
+ 
+ 	return pack;
+ }
+@@ -96,8 +112,21 @@
+ 			byte *f = FS_LoadFile( path, &filesize, false );
+ 			if( f && filesize > 0 )
+ 			{
++#ifdef XASH_SOUND_IN_PLACE
++				sound.take = f;
++				success = format->loadfunc( path, f, filesize );
++				sound.take = NULL;
++				if( sound.packed && !success )
++				{
++					sound.packed = NULL; // not kept after all
++					sound.wav = NULL;
++				}
++				if( !sound.packed )
++					Mem_Free( f ); // release buffer
++#else
+ 				success = format->loadfunc( path, f, filesize );
+ 				Mem_Free( f ); // release buffer
++#endif
+ 			}
+ 
+ 			if( success )
+@@ -107,8 +136,21 @@
+ 			f = FS_LoadFile( path, &filesize, false );
+ 			if( f && filesize > 0 )
+ 			{
++#ifdef XASH_SOUND_IN_PLACE
++				sound.take = f;
++				success = format->loadfunc( path, f, filesize );
++				sound.take = NULL;
++				if( sound.packed && !success )
++				{
++					sound.packed = NULL; // not kept after all
++					sound.wav = NULL;
++				}
++				if( !sound.packed )
++					Mem_Free( f ); // release buffer
++#else
+ 				success = format->loadfunc( path, f, filesize );
+ 				Mem_Free( f ); // release buffer
++#endif
+ 			}
+ 
+ 			if( success )

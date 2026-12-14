@@ -79,6 +79,13 @@ set(xash_defines
     # 128 bytes for each of the 1024 texture names, not 256 (patch 0017):
     # the longest name loaded on the tram ride and in c2a1 had 45 characters.
     XASH_SOFT_IMAGE_NAME_LEN=128
+    # A WAV's samples stay in the buffer the file was read into (patch
+    # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
+    # blocks of its size at once.
+    XASH_SOUND_IN_PLACE=1
+    # After each level start the engine log lists every pool and each block
+    # of 128 KB or more (patch 0019).
+    XASH_MEMLIST_ON_CONNECT=128
     DEFAULT_MAX_TENTS=300                   # was 500, x1724 bytes (patch 0015)
     DEFAULT_MAX_PARTICLES=2048              # was 4096, x56 bytes (patch 0015)
     # Heaps by lifetime (patch 0012, port/hl_arenas.c): a level heap for
