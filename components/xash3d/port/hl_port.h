@@ -52,6 +52,15 @@ void hl_arena_stats(int arena, size_t* free_bytes, size_t* largest, size_t* leas
 // heartbeat (main/main.c).
 void hl_frame_done(void);
 
+// Faster SD reads (port/hl_fastread.c): start the sector cache after the
+// card is mounted; counters for the heartbeat.
+typedef struct {
+    uint32_t read_calls, read_bounced, read_kb, read_ms;
+    uint32_t cache_hits, cache_misses, cache_bypass;
+} hl_fastread_stats_t;
+void hl_fastread_init(void);
+void hl_fastread_stats(hl_fastread_stats_t* stats);
+
 #ifdef __cplusplus
 }
 #endif

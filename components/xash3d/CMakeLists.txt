@@ -18,7 +18,7 @@
 # generated_library_tables.h). Each object then goes into this component's
 # archive, where linker.lf can move its .bss to PSRAM.
 
-set(requires badge-bsp esp_timer esp_app_format esp_hw_support esp_mm freertos fatfs lwip
+set(requires badge-bsp esp_timer esp_app_format esp_hw_support esp_mm freertos fatfs sdmmc lwip
     tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog)
 
 if(CMAKE_BUILD_EARLY_EXPANSION)
@@ -163,6 +163,7 @@ set(port_srcs
     port/hl_net.c
     port/hl_cwd.c
     port/hl_arenas.c
+    port/hl_fastread.c
 )
 if(HL_GAME_OVERLAY)
     list(APPEND port_srcs port/hl_overlay.c)
@@ -180,7 +181,10 @@ idf_component_register(
 # A current directory for the engine (port/hl_cwd.c): ESP-IDF has none.
 target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=opendir"
-    "-Wl,--wrap=remove,--wrap=rename,--wrap=chdir,--wrap=getcwd")
+    "-Wl,--wrap=remove,--wrap=rename,--wrap=chdir,--wrap=getcwd"
+    # Big reads through an aligned buffer, small ones through a sector
+    # cache (port/hl_fastread.c).
+    "-Wl,--wrap=read,--wrap=sdmmc_read_sectors,--wrap=sdmmc_write_sectors,--wrap=sdmmc_erase_sectors")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")

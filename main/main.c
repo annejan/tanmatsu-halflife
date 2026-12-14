@@ -63,6 +63,7 @@ static esp_err_t mount_sd_card(void) {
         // and its log; the default mount allows 10 files. Never format.
         err = bsp_storage_mount_advanced(BSP_STORAGE_TYPE_SDCARD, SD_ROOT, 32, false);
         if (err == ESP_OK) {
+            hl_fastread_init();
             return ESP_OK;
         }
         ESP_LOGW(TAG, "SD mount attempt %d failed: %s", attempt + 1, esp_err_to_name(err));
@@ -176,6 +177,12 @@ static void heartbeat(void) {
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)level_free,
                  (unsigned)level_largest, (unsigned)level_least, (unsigned)sound_free, (unsigned)sound_largest,
                  (unsigned)sound_least);
+        hl_fastread_stats_t io;
+        hl_fastread_stats(&io);
+        ESP_LOGI(TAG, "reads: %lu calls (%lu bounced), %lu KB in %lu ms; sector cache %lu hits, %lu misses, %lu large",
+                 (unsigned long)io.read_calls, (unsigned long)io.read_bounced, (unsigned long)io.read_kb,
+                 (unsigned long)io.read_ms, (unsigned long)io.cache_hits, (unsigned long)io.cache_misses,
+                 (unsigned long)io.cache_bypass);
         last_frames = frames;
         last_shown  = shown.presented;
         last_us     = now;
