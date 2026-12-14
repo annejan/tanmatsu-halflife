@@ -300,12 +300,14 @@ xash_static_lib(menu
              ${M}/sdk_includes/common ${M}/sdk_includes/engine ${M}/sdk_includes/public ${M}/sdk_includes/pm_shared)
 
 set(hlsdk_includes ${H}/dlls ${H}/common ${H}/engine ${H}/pm_shared ${H}/game_shared ${H}/public)
+# The game code's double maths in float (port/hl_float_math.h).
+set(hlsdk_float_math -include ${CMAKE_CURRENT_LIST_DIR}/port/hl_float_math.h)
 list(TRANSFORM HLSDK_SERVER_SRCS PREPEND ${H}/)
 xash_static_lib(server OVERLAY
     SRCS ${HLSDK_SERVER_SRCS}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/server.txt
-    C_OPTIONS ${upstream_c_opts} -Os
-    CXX_OPTIONS ${upstream_cxx_opts} -Os
+    C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
+    CXX_OPTIONS ${upstream_cxx_opts} -Os ${hlsdk_float_math}
     DEFINES ${hlsdk_defines}
     INCLUDES ${hlsdk_includes})
 
@@ -317,8 +319,8 @@ list(TRANSFORM HLSDK_CLIENT_SRCS PREPEND ${H}/)
 xash_static_lib(client OVERLAY
     SRCS ${HLSDK_CLIENT_SRCS}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/client.txt
-    C_OPTIONS ${upstream_c_opts} -Os
-    CXX_OPTIONS ${client_cxx_opts} -frtti -Os
+    C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
+    CXX_OPTIONS ${client_cxx_opts} -frtti -Os ${hlsdk_float_math}
     DEFINES ${hlsdk_defines} CLIENT_DLL INTERNAL_VGUI_SUPPORT
     INCLUDES ${H}/cl_dll ${hlsdk_includes} ${H}/utils/vgui/include ${H}/freevgui)
 
