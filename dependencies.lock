@@ -364,19 +364,11 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.0.0
-  robotman2412/pax-gfx:
-    component_hash: afbc37df639e142eb1de9b18b1581c0f4d71f0892e3f291d2843b018b3559211
-    dependencies: []
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 2.2.2
 direct_dependencies:
 - badgeteam/badge-bsp
 - badgeteam/hid-host
 - espressif/usb_host_hid
 - idf
-- robotman2412/pax-gfx
-manifest_hash: 37cd5a5d1d9c4367718e551bfffee3171b6b32e8cf92f50063d31b7c4b20d5eb
+manifest_hash: 2bea91cec22ad70e7c2a5d3624c654f1d8d9fe62d505ae659c7e7911111e7b12
 target: esp32p4
 version: 3.0.0

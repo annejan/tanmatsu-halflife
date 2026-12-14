@@ -113,6 +113,7 @@ set(port_srcs
     port/hl_voice.c
     port/hl_codecs.c
     port/hl_libc.c
+    port/hl_net.c
 )
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -173,7 +174,7 @@ function(xash_static_lib name)
     set(static_libs ${static_libs} ${name} PARENT_SCOPE)
 endfunction()
 
-set(ref_c_opts ${upstream_c_opts} -O2)
+set(ref_c_opts ${upstream_c_opts} -Os)
 list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
 xash_static_lib(ref_soft
     SRCS ${XASH_REF_SOFT_SRCS}

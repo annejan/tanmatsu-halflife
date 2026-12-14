@@ -33,7 +33,6 @@
 #include "freertos/task.h"
 #include "hl_port.h"
 #include "nvs_flash.h"
-#include "pax_gfx.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
@@ -99,19 +98,34 @@ void __wrap_exit(int status) {
     hl_leave();
 }
 
-// A screen with text, for what stops the game before it starts.
+// A screen with text, for what stops the game before it starts. The font is
+// the public-domain font8x8 (font/font8x8.c): pax-gfx would cost 156K of the
+// app's 50 AppFS pages.
+extern const uint8_t font8x8_basic[128][8];
+
+static void draw_text(uint16_t* pic, int w, int x, int y, uint16_t colour, const char* text) {
+    for (; *text != '\0' && x + 8 <= w; text++, x += 8) {
+        const uint8_t* glyph = font8x8_basic[(uint8_t)*text & 0x7f];
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                if (glyph[row] & (1 << col)) {
+                    pic[(y + row) * w + x + col] = colour;
+                }
+            }
+        }
+    }
+}
+
 static void show_message(const char* lines[], int count) {
-    const int  w   = 400;
-    const int  h   = 240;
-    uint16_t*  pic = tpk_display_alloc_buffer(w, h);
+    const int w   = 400;
+    const int h   = 240;
+    uint16_t* pic = tpk_display_alloc_buffer(w, h);
     if (pic == NULL || tpk_display_init(w, h) != ESP_OK) {
         return;
     }
-    pax_buf_t buf;
-    pax_buf_init(&buf, pic, w, h, PAX_BUF_16_565RGB);
-    pax_background(&buf, 0xff000000);
-    for (int i = 0; i < count; i++) {
-        pax_draw_text(&buf, i == 0 ? 0xffff8000 : 0xffffffff, pax_font_sky_mono, 9, 10, 10 + i * 14, lines[i]);
+    memset(pic, 0, (size_t)w * h * sizeof(uint16_t));
+    for (int i = 0; i < count && 10 + i * 14 + 8 <= h; i++) {
+        draw_text(pic, w, 10, 10 + i * 14, i == 0 ? 0xfc00 : 0xffff, lines[i]);
     }
     tpk_display_present(pic);
 }

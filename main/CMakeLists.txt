@@ -3,13 +3,13 @@
 idf_component_register(
 	SRCS
 		"main.c"
+		"font/font8x8.c"
 	PRIV_REQUIRES
 		esp_app_format
 		esp_timer
 		fatfs
 		nvs_flash
 		badge-bsp
-		pax-gfx
 		xash3d
 		tpk_badge_hid
 		tpk_display
