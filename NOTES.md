@@ -5,6 +5,9 @@
 - 2026-12-14: "Do you think this is possible?", then "do it": run the scout
   build (native build of Xash3D FWGS with the software renderer, measure
   size and memory). No engine decision yet, no badge work yet.
+- 2026-12-14: the SD card is in the PC's card reader when data must be
+  copied (`/run/media/annejan/C151-16FA`). Half-Life, Blue Shift and
+  Opposing Force are installed in Steam.
 - 2026-12-14, licence: "yeah sounds like a plan" to: the app is the engine
   only (GPL-3.0); the game code from hlsdk-portable is a separate file on
   the SD card, loaded at run time (tanmatsu-scummvm plugin pattern); ask
@@ -278,6 +281,23 @@ own blit (`screen`/`screen32`, 384 KB, not needed), `image_t.name[256]`
 (`r_images` 312 KB), PAK'd data (FileSystem pool 0.85 MB), world
 textures in 8-bit (-0.85 MB; the surface builder and `r_scan.c` water
 read them). The real figure needs the badge.
+
+### Game data on the card
+
+`/sd/halflife/<game>/`: `pak0.pak` (everything) plus the loose `*.wad`
+and `liblist.gam`, made with `tools/make-pak.py <Steam game folder>
+<card>/halflife/<game>` for `valve`, `gearbox` (Opposing Force) and
+`bshift` (Blue Shift). Left out: `dlls`, `cl_dlls`, `SAVE`, `overviews`,
+`config.cfg`, Steam and GL files. valve: 4171 files in a 425.2 MiB PAK.
+
+Host test from the PAK (i386, all patches): c2a1 peak 23.63 MiB, c1a0
+21.84 MiB; FileSystem pool 718 -> 468 KB; the same three start-up
+warnings as with loose files; c1a0e picture correct. A PAK name is at
+most 55 bytes (`dpackfile_t`, `filesystem/pak.c:54`); Xash keeps the
+directory sorted and binary-searches it (`pak.c:83,224`).
+
+Expansion game code: hlsdk-portable branches `opfor` (57f61df),
+`opforfixed` (c3d8dd6) and `bshift` (d071f31).
 
 ### Speed
 
