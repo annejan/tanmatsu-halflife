@@ -70,7 +70,9 @@ platform_orientation_t Platform_GetDisplayOrientation(void) {
     return ORIENTATION_LANDSCAPE;
 }
 
+#if !XASH_GAME_OVERLAY
 // hlsdk-portable's game_shared/vcs_info.c, which its build compiles into a
-// library of its own
+// library of its own. In the overlay: overlay/hl_overlay_head.c.
 const char* g_VCSInfo_Commit = "b562490";
 const char* g_VCSInfo_Branch = "master";
+#endif

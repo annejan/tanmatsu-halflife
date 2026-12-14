@@ -15,6 +15,9 @@ extern "C" {
 
 // The size the software renderer draws at. The panel is 800x480, so the
 // picture is doubled in both directions by the PPA (tpk_display).
+// The app's slug: the app repository puts its files in /sd/apps/<slug>.
+#define HL_APP_SLUG "com.annejan.halflife"
+
 #define HL_RENDER_WIDTH  400
 #define HL_RENDER_HEIGHT 240
 

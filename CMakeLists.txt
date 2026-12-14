@@ -6,3 +6,29 @@ cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/port-kit/components)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(application)
+
+# The game overlay (components/xash3d/CMakeLists.txt): linked after the app,
+# against its symbols, to build/<device>/valve.ovl. The app keeps what the
+# game code uses (overlay_externs.rsp), so it is linked after the game
+# code is compiled. After tanmatsu-scummvm's plugins.
+get_property(hl_overlay_objects GLOBAL PROPERTY HL_OVERLAY_OBJECTS)
+if(hl_overlay_objects)
+    idf_build_get_property(exe EXECUTABLE)
+    idf_build_get_property(python PYTHON)
+    get_property(externs GLOBAL PROPERTY HL_OVERLAY_EXTERNS)
+    get_property(overlay_dir GLOBAL PROPERTY HL_OVERLAY_DIR)
+    add_dependencies(${exe} hl_overlay_externs)
+    set_property(TARGET ${exe} APPEND PROPERTY LINK_DEPENDS ${externs})
+    target_link_options(${exe} PRIVATE "-Wl,@${externs}")
+    get_filename_component(tool_dir ${CMAKE_C_COMPILER} DIRECTORY)
+    set(out ${CMAKE_BINARY_DIR}/valve.ovl)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${python} ${overlay_dir}/link_overlay.py --name valve --app $<TARGET_FILE:${exe}>
+            --head $<TARGET_OBJECTS:hl_overlay_head> --lds ${overlay_dir}/overlay.ld --out ${out}
+            --cc ${CMAKE_C_COMPILER} --nm ${tool_dir}/riscv32-esp-elf-nm
+            --objcopy ${tool_dir}/riscv32-esp-elf-objcopy ${hl_overlay_objects}
+        DEPENDS ${exe} hl_overlay_head ${hl_overlay_objects} ${overlay_dir}/link_overlay.py ${overlay_dir}/overlay.ld
+        COMMENT "Linking the game overlay valve.ovl"
+        VERBATIM)
+    add_custom_target(hl_overlays ALL DEPENDS ${out})
+endif()

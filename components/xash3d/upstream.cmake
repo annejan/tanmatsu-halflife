@@ -6,7 +6,7 @@
 # submodules themselves stay unmodified. The copy is made again when a patch
 # or a submodule commit changes (the stamp).
 #
-# Sets XASH_PATCHED, HLSDK_PATCHED, XASH_COMMIT and XASH_COMMIT_DATE.
+# Sets XASH_PATCHED, HLSDK_PATCHED, XASH_COMMIT, XASH_COMMIT_DATE and HLSDK_COMMIT.
 
 set(_up_xash ${CMAKE_CURRENT_LIST_DIR}/xash3d-fwgs)
 set(_up_hlsdk ${CMAKE_CURRENT_LIST_DIR}/hlsdk-portable)
@@ -27,6 +27,8 @@ execute_process(COMMAND ${GIT_EXECUTABLE} -C ${_up_xash} log -1 --format=%h
     OUTPUT_VARIABLE XASH_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE)
 execute_process(COMMAND ${GIT_EXECUTABLE} -C ${_up_xash} log -1 --format=%cd --date=short
     OUTPUT_VARIABLE XASH_COMMIT_DATE OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND ${GIT_EXECUTABLE} -C ${_up_hlsdk} log -1 --format=%h
+    OUTPUT_VARIABLE HLSDK_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE)
 
 # (source tree, copy, patch folder, parts to copy)
 function(_up_prepare src dst patchdir)

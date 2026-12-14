@@ -18,7 +18,7 @@
 # generated_library_tables.h). Each object then goes into this component's
 # archive, where linker.lf can move its .bss to PSRAM.
 
-set(requires badge-bsp esp_timer esp_app_format esp_hw_support freertos fatfs lwip
+set(requires badge-bsp esp_timer esp_app_format esp_hw_support esp_mm freertos fatfs lwip
     tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog)
 
 if(CMAKE_BUILD_EARLY_EXPANSION)
@@ -31,6 +31,20 @@ include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
 
 set(X ${XASH_PATCHED})
 set(H ${HLSDK_PATCHED})
+
+# The game code (hlsdk-portable, under Valve's Half-Life 1 SDK licence) as
+# a file on the SD card, not in the GPL app: overlay/ and port/hl_overlay.c.
+# OFF links it into the app, as builds 1 to 11 did; such an app is for your
+# own badge only.
+option(HL_GAME_OVERLAY "Game code from the SD card (<game>.ovl), not in the app" ON)
+# The PSRAM area that holds one game's server and client (valve.ovl:
+# 1,234,400 bytes with .bss).
+set(HL_OVERLAY_AREA_KB 1280 CACHE STRING "Size of the PSRAM area for the game code overlay")
+if(HL_GAME_OVERLAY)
+    set(hl_game_overlay 1)
+else()
+    set(hl_game_overlay 0)
+endif()
 
 # ---- Settings ----
 #
@@ -58,6 +72,7 @@ set(xash_defines
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
     SAVE_HEAPSIZE=0x100000
+    XASH_GAME_OVERLAY=${hl_game_overlay}
     # Each level's world model and textures in a heap of their own
     # (patch 0012, port/hl_levelheap.c): after two level changes the main
     # heap was cut into pieces too small for c0a0c's lighting (build 9).
@@ -140,12 +155,15 @@ set(port_srcs
     port/hl_cwd.c
     port/hl_levelheap.c
 )
+if(HL_GAME_OVERLAY)
+    list(APPEND port_srcs port/hl_overlay.c)
+endif()
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
 idf_component_register(
     SRCS ${engine_srcs} ${port_srcs}
     INCLUDE_DIRS port
-    PRIV_INCLUDE_DIRS ${xash_includes} ${CMAKE_CURRENT_BINARY_DIR}/generated
+    PRIV_INCLUDE_DIRS ${xash_includes} ${CMAKE_CURRENT_BINARY_DIR}/generated overlay
     PRIV_REQUIRES ${requires}
     LDFRAGMENTS linker.lf
 )
@@ -164,8 +182,9 @@ set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIO
 # ---- The static libraries ----
 
 set(static_libs "")
+set(overlay_objects "")
 function(xash_static_lib name)
-    cmake_parse_arguments(A "" "EXPORTS" "SRCS;C_OPTIONS;CXX_OPTIONS;DEFINES;INCLUDES" ${ARGN})
+    cmake_parse_arguments(A "OVERLAY" "EXPORTS" "SRCS;C_OPTIONS;CXX_OPTIONS;DEFINES;INCLUDES" ${ARGN})
     # The table the engine looks the library's functions up in, as waf's
     # xshlib.py writes it (link_helper.c).
     file(STRINGS ${A_EXPORTS} exports)
@@ -201,6 +220,12 @@ function(xash_static_lib name)
         COMMENT "Linking the static library ${name}"
         VERBATIM)
     set_source_files_properties(${object} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    if(A_OVERLAY AND HL_GAME_OVERLAY)
+        # Into the game overlay, not the app (see the end of this file)
+        set(overlay_objects ${overlay_objects} ${object} PARENT_SCOPE)
+        add_custom_target(xl_${name}_object DEPENDS ${object})
+        return()
+    endif()
     target_sources(${COMPONENT_LIB} PRIVATE ${object})
     set(static_libs ${static_libs} ${name} PARENT_SCOPE)
 endfunction()
@@ -237,7 +262,7 @@ xash_static_lib(menu
 
 set(hlsdk_includes ${H}/dlls ${H}/common ${H}/engine ${H}/pm_shared ${H}/game_shared ${H}/public)
 list(TRANSFORM HLSDK_SERVER_SRCS PREPEND ${H}/)
-xash_static_lib(server
+xash_static_lib(server OVERLAY
     SRCS ${HLSDK_SERVER_SRCS}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/server.txt
     C_OPTIONS ${upstream_c_opts} -Os
@@ -250,7 +275,7 @@ xash_static_lib(server
 set(client_cxx_opts ${upstream_cxx_opts})
 list(REMOVE_ITEM client_cxx_opts -fno-rtti)
 list(TRANSFORM HLSDK_CLIENT_SRCS PREPEND ${H}/)
-xash_static_lib(client
+xash_static_lib(client OVERLAY
     SRCS ${HLSDK_CLIENT_SRCS}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/client.txt
     C_OPTIONS ${upstream_c_opts} -Os
@@ -268,3 +293,32 @@ foreach(name ${static_libs})
 endforeach()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated_library_tables.h CONTENT
     "${externs}struct { const char *name; void *func; } libs[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)
+
+# ---- The game overlay ----
+#
+# The server and the client go into <game>.ovl, which the main project's
+# CMakeLists.txt links after the app, against its symbols
+# (overlay/link_overlay.py). The app must keep every function the game code
+# calls: overlay_externs.rsp lists them for the app's link.
+if(HL_GAME_OVERLAY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HL_OVERLAY_AREA_KB=${HL_OVERLAY_AREA_KB})
+    add_library(hl_overlay_head OBJECT EXCLUDE_FROM_ALL overlay/hl_overlay_head.c)
+    target_compile_definitions(hl_overlay_head PRIVATE HLSDK_COMMIT="${HLSDK_COMMIT}")
+    target_include_directories(hl_overlay_head PRIVATE overlay)
+
+    idf_build_get_property(python PYTHON)
+    get_filename_component(tool_dir ${CMAKE_C_COMPILER} DIRECTORY)
+    set(externs ${CMAKE_CURRENT_BINARY_DIR}/overlay_externs.rsp)
+    add_custom_command(OUTPUT ${externs}
+        COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/overlay/overlay_externs.py --nm ${tool_dir}/riscv32-esp-elf-nm
+            --out ${externs} ${overlay_objects}
+        DEPENDS ${CMAKE_CURRENT_LIST_DIR}/overlay/overlay_externs.py ${overlay_objects}
+        COMMENT "Listing what the game code uses from the app"
+        VERBATIM)
+    add_custom_target(hl_overlay_externs DEPENDS ${externs})
+
+    # For the main project's CMakeLists.txt
+    set_property(GLOBAL PROPERTY HL_OVERLAY_OBJECTS ${overlay_objects})
+    set_property(GLOBAL PROPERTY HL_OVERLAY_EXTERNS ${externs})
+    set_property(GLOBAL PROPERTY HL_OVERLAY_DIR ${CMAKE_CURRENT_LIST_DIR}/overlay)
+endif()

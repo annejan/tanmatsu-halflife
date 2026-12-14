@@ -20,6 +20,7 @@ entries:
         hl_levelheap (default)
         hl_libc (default)
         hl_net (default)
+        hl_overlay (default)
         hl_sound (default)
         hl_sys (default)
         hl_vid (default)

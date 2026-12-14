@@ -1,0 +1,27 @@
+diff --git a/engine/platform/misc/lib_static.c b/engine/platform/misc/lib_static.c
+index 2814c6a..20266a3 100644
+--- a/engine/platform/misc/lib_static.c
++++ b/engine/platform/misc/lib_static.c
+@@ -38,9 +38,21 @@ static void *Lib_Find(table_t *tbl, const char *name )
+ 	return 0;
+ }
+ 
++#if XASH_GAME_OVERLAY
++// A library that is not linked into the engine, such as the game code
++// under another licence: the platform loads it from storage and returns
++// its table of functions, or NULL.
++void *Sys_OverlayLibrary( const char *name );
++#endif
++
+ void *COM_LoadLibrary( const char *dllname, int build_ordinals_table, qboolean directpath )
+ {
+-	return Lib_Find((table_t*)libs, dllname);
++	void *lib = Lib_Find((table_t*)libs, dllname);
++#if XASH_GAME_OVERLAY
++	if( !lib )
++		lib = Sys_OverlayLibrary( dllname );
++#endif
++	return lib;
+ }
+ 
+ void COM_FreeLibrary( void *hInstance )
