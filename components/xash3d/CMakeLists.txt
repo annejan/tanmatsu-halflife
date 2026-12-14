@@ -66,6 +66,7 @@ set(xash_defines
     HAVE_STRNLEN=1
     _GNU_SOURCE=1
 )
+
 set(xash_includes
     ${X}/engine ${X}/engine/common ${X}/engine/common/imagelib ${X}/engine/common/soundlib
     ${X}/engine/server ${X}/engine/client ${X}/engine/client/vgui ${X}/engine/platform
@@ -114,6 +115,7 @@ set(port_srcs
     port/hl_codecs.c
     port/hl_libc.c
     port/hl_net.c
+    port/hl_cwd.c
 )
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -124,6 +126,12 @@ idf_component_register(
     PRIV_REQUIRES ${requires}
     LDFRAGMENTS linker.lf
 )
+
+# A current directory for the engine (port/hl_cwd.c): ESP-IDF has none.
+target_link_libraries(${COMPONENT_LIB} INTERFACE
+    "-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=opendir"
+    "-Wl,--wrap=remove,--wrap=rename,--wrap=chdir,--wrap=getcwd")
+
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")
 set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-O2;-Wno-error=incompatible-pointer-types")

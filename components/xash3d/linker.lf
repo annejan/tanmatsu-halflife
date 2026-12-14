@@ -15,6 +15,7 @@ archive: libxash3d.a
 entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
         * (hl_extram_bss)
+        hl_cwd (default)
         hl_input (default)
         hl_libc (default)
         hl_net (default)
