@@ -660,6 +660,12 @@ across runs even though the frame time is noisy (monsters move).
   badge a fresh save loads; a save from before build 34 loads with its
   entities' functions dropped and the game then hung (the P4 stuck before
   an app ran, JTAG could not recover it). Saves before build 34 are lost.
+- Build 34 playtest (human, 2026-12-14): New Game on Medium, the whole
+  tram ride to c1a0 with each level loaded in 2.8-4.0 s (16-21 s on the
+  first ride, build 9). The autosave in front of the door, a save in c1a0
+  and its load all work; a level change c1a0 to c1a0d and back too. One or
+  two light-blue flashes of the panel during play (a DPI underrun, not yet
+  looked at).
 
 ## Lessons for the skill
 
