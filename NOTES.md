@@ -440,3 +440,24 @@ Sizes: `application.bin` 2,976,080 bytes (46 of 50 AppFS pages).
 - hlsdk-portable's freevgui uses `dynamic_cast`: the client library needs
   `-frtti` and `CONFIG_COMPILER_CXX_RTTI=y`. Source: build 1. Badge: no.
   Belongs: scaffold/toolchain.md.
+- ESP-IDF's `esp32p4.rom.ld` gives the mask ROM's miniz functions fixed
+  addresses (`tinfl_decompress = 0x4fc000f8`, `mz_adler32`, `mz_free`,
+  the `tdefl_*` set: 16 names). A linker-script assignment overrides a
+  bundled miniz.c's own definition with no warning, so a newer miniz's
+  `mz_inflate` calls the ROM's `tinfl` with its own state struct: Load
+  access fault in `memcpy` on the first inflate. Rename the 16 names with
+  `-Dname=xash_name` in every unit that sees miniz.h (+14K: the ROM copy
+  had been free). DOSBox uses the ROM's `tinfl` on purpose, without a
+  bundled miniz. Source: `components/xash3d/CMakeLists.txt`, build 4.
+  Badge: yes. Belongs: scaffold/toolchain.md.
+- ESP-IDF's VFS has no current directory: `chdir` fails with ENOSYS and a
+  relative path does not resolve. An engine that changes to its base folder
+  and opens "./" needs `--wrap` on its path functions (`port/hl_cwd.c`).
+  Source: build 2. Badge: yes. Belongs: scaffold/patching.md.
+- Upstream export lists for a static build can be incomplete: Xash3D's
+  `filesystem/exports.txt` misses `CreateInterface`. Take every list from
+  `nm -D` of the host library. Source: build 1. Badge: yes. Belongs:
+  scaffold/toolchain.md.
+- A load that does not draw (menu set-up, a level) can pass the stall
+  detector's 30 s on the card: count file opens as progress too. Source:
+  build 3, `port/hl_cwd.c`. Badge: yes. Belongs: diagnostics.md.

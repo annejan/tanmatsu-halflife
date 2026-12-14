@@ -8,6 +8,10 @@
 // (-Wl,--wrap, components/xash3d/CMakeLists.txt) keep the directory and put
 // it in front of every relative path. Absolute paths pass unchanged, so the
 // rest of the app is not affected.
+//
+// An open or a stat also counts as progress for the stall detector: the
+// engine loads its menu and its maps before it draws a frame, and on the
+// card that can take longer than the detector's 30 s.
 
 #include <dirent.h>
 #include <errno.h>
@@ -17,6 +21,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "tpk_crashlog.h"
 
 #define CWD_MAX 256
 
@@ -64,6 +70,7 @@ int __wrap_open(const char* path, int flags, ...) {
         mode = va_arg(ap, int);
         va_end(ap);
     }
+    tpk_crashlog_progress();
     RESOLVE(p, path);
     return __real_open(p, flags, mode);
 }
@@ -81,6 +88,7 @@ FILE* __wrap_fopen(const char* path, const char* mode) {
 
 int __real_stat(const char* path, struct stat* st);
 int __wrap_stat(const char* path, struct stat* st) {
+    tpk_crashlog_progress();
     RESOLVE(p, path);
     return __real_stat(p, st);
 }

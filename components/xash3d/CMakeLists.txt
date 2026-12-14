@@ -67,6 +67,20 @@ set(xash_defines
     _GNU_SOURCE=1
 )
 
+# The P4's mask ROM has an older miniz, and ESP-IDF's esp32p4.rom.ld gives
+# its functions fixed addresses (tinfl_decompress = 0x4fc000f8). Those
+# override miniz.c's own: mz_inflate then called the ROM's tinfl with a
+# newer state struct and crashed in memcpy on the first zip read (badge,
+# build 4: extras.pk3). Rename the 16 clashing names in every unit that
+# sees miniz.h.
+foreach(rom_name mz_adler32 mz_free tdefl_compress tdefl_compress_buffer
+        tdefl_compress_mem_to_heap tdefl_compress_mem_to_mem tdefl_compress_mem_to_output tdefl_get_adler32
+        tdefl_get_prev_return_status tdefl_init tdefl_write_image_to_png_file_in_memory
+        tdefl_write_image_to_png_file_in_memory_ex tinfl_decompress tinfl_decompress_mem_to_callback tinfl_decompress_mem_to_heap tinfl_decompress_mem_to_mem)
+    list(APPEND xash_defines ${rom_name}=xash_${rom_name})
+endforeach()
+
+
 set(xash_includes
     ${X}/engine ${X}/engine/common ${X}/engine/common/imagelib ${X}/engine/common/soundlib
     ${X}/engine/server ${X}/engine/client ${X}/engine/client/vgui ${X}/engine/platform

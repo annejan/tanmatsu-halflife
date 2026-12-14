@@ -38,6 +38,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "hl_port.h"
+#include "tpk_crashlog.h"
 #include "tpk_audio.h"
 
 static const char TAG[] = "hl-input";
@@ -307,6 +308,9 @@ static void poll_mouse(void) {
 }
 
 void Platform_RunEvents(void) {
+    // The event pump runs in the menu and on a pause screen too: progress
+    // for the stall detector (tpk_crashlog.h).
+    tpk_crashlog_progress();
     if (game_queue == NULL) {
         return;
     }
