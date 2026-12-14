@@ -1,0 +1,69 @@
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -381,6 +381,17 @@
+ // gl_image.c
+ //
+ image_t *R_GetTexture( unsigned int texnum );
++
++// tanmatsu: a texture's 16-bit pixels, which an indexed texture frees once
++// its 8-bit indexes are made, come from a pool of their own: in the port's
++// main heap, not between the indexes in the level's memory, where each
++// freed buffer left a hole (2 MB free in pieces of 143 KB and less).
++#if XASH_SOFT_PIXEL_POOL
++extern poolhandle_t r_pixelpool;
++#define R_PIXELPOOL r_pixelpool
++#else
++#define R_PIXELPOOL r_temppool
++#endif
+ #define GL_LoadTextureInternal( name, pic, flags )   GL_LoadTextureFromBuffer( name, pic, flags, false )
+ #define GL_UpdateTextureInternal( name, pic, flags ) GL_LoadTextureFromBuffer( name, pic, flags, true )
+ int GL_LoadTexture( const char *name, const byte *buf, size_t size, int flags );
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -17,6 +17,9 @@
+ 
+ #define TEXTURES_HASH_SIZE ( MAX_TEXTURES >> 2 )
+ 
++#if XASH_SOFT_PIXEL_POOL
++poolhandle_t r_pixelpool;
++#endif
+ static image_t r_images[MAX_TEXTURES];
+ static image_t *r_imagesHashTable[TEXTURES_HASH_SIZE];
+ static uint    r_numImages;
+@@ -248,7 +251,7 @@
+ 	if( !tex->pixels[0] && tex->index8 && tex->pal )
+ 	{
+ 		const size_t count = (size_t)tex->width * tex->height;
+-		pixel_t *px = Mem_Malloc( r_temppool, count * sizeof( pixel_t ));
++		pixel_t *px = Mem_Malloc( R_PIXELPOOL, count * sizeof( pixel_t ));
+ 
+ 		for( size_t i = 0; i < count; i++ )
+ 			px[i] = tex->pal[tex->index8[i]];
+@@ -515,10 +518,10 @@
+ 
+ 		// increase size to workaround triangle renderer bugs
+ 		// it seems to assume memory readable. maybe it was pointed to WAD?
+-		tex->pixels[j] = (pixel_t *)Mem_Calloc( r_temppool, width * height * sizeof( pixel_t ));
++		tex->pixels[j] = (pixel_t *)Mem_Calloc( R_PIXELPOOL, width * height * sizeof( pixel_t ));
+ 
+ 		if( j == 0 && tex->flags & TF_HAS_ALPHA )
+-			tex->alpha_pixels = (pixel_t *)Mem_Calloc( r_temppool, width * height * sizeof( pixel_t ));
++			tex->alpha_pixels = (pixel_t *)Mem_Calloc( R_PIXELPOOL, width * height * sizeof( pixel_t ));
+ 
+ 		for( uint i = 0; i < height * width; i++ )
+ 		{
+diff --git a/ref/soft/r_main.c b/ref/soft/r_main.c
+--- a/ref/soft/r_main.c
++++ b/ref/soft/r_main.c
+@@ -1347,6 +1347,9 @@
+ 	gEngfuncs.Cvar_RegisterVariable( &r_studio_builtin_renderer );
+ 
+ 	r_temppool = Mem_AllocPool( "ref_soft zone" );
++#if XASH_SOFT_PIXEL_POOL
++	r_pixelpool = Mem_AllocPool( "ref_soft pixels" );
++#endif
+ 
+ 	glblit = !!gEngfuncs.Sys_CheckParm( "-glblit" );
+ 

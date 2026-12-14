@@ -84,6 +84,10 @@ set(xash_defines
     # Force needs 945 to 1108 from a fresh start (of1a1 1075, of4a2 1108),
     # and slots stay taken across level changes (1265 after all 43 maps).
     XASH_SOFT_MAX_TEXTURES=1536
+    # A texture's 16-bit pixels in the main heap, not between the 8-bit
+    # indexes in the level heap (patch 0034): Opposing Force's of1a1 left
+    # 2 MB free there in pieces of 143 KB and less (build 42).
+    XASH_SOFT_PIXEL_POOL=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
