@@ -86,53 +86,107 @@ int Sys_ArenaOwns(const void* ptr) {
     return arena_of(ptr) != NULL;
 }
 
-// What still lives in an arena when a big block does not fit: each live
-// block of 4 KB and more, with the file and line that allocated it when it
-// is one of zone.c's blocks (common/zone.c, memheader_t: on ILP32 the
-// filename at offset 8, the line at 20, the sentinel 0xA1BA at 22), and
-// each free block of 64 KB and more.
-#define DUMP_BIG_USED (4 * 1024)
+// What still lives in an arena when a big block does not fit. Every live
+// block is one of zone.c's (common/zone.c): a big header (ILP32: the file
+// name at offset 8, the pool at 16, the line at 20, sentinel 0xA1BA at 22)
+// or a compact one (the pool at 8, sentinel 0xAD1E at 14, no file). The
+// live blocks are counted by pool and allocation site; free blocks of
+// 64 KB and more are listed with the live blocks between them.
 #define DUMP_BIG_FREE (64 * 1024)
-#define DUMP_MAX      80
+#define DUMP_SITES    24
+#define DUMP_LINES    40
+
+const char* Sys_ArenaPoolName(uint32_t poolptr);  // zone.c, patch 0027
 
 typedef struct {
-    int    lines;
-    size_t small_used, small_used_bytes;
+    const char* pool;
+    const char* file;
+    uint16_t    line;
+    uint32_t    count;
+    size_t      bytes;
+} dump_site_t;
+
+typedef struct {
+    dump_site_t sites[DUMP_SITES];
+    int         nsites, lines;
+    uint32_t    other_count;
+    size_t      other_bytes;
+    uint32_t    used_run;  // live blocks since the last big free block
+    size_t      used_run_bytes;
 } dump_t;
 
+static void dump_site(dump_t* d, const char* pool, const char* file, uint16_t line, size_t size) {
+    for (int i = 0; i < d->nsites; i++) {
+        dump_site_t* s = &d->sites[i];
+        if (s->pool == pool && s->file == file && s->line == line) {
+            s->count++;
+            s->bytes += size;
+            return;
+        }
+    }
+    if (d->nsites < DUMP_SITES) {
+        d->sites[d->nsites++] = (dump_site_t){pool, file, line, 1, size};
+        return;
+    }
+    d->other_count++;
+    d->other_bytes += size;
+}
+
 static bool dump_block(void* ptr, size_t size, int used, void* user) {
-    dump_t* d = user;
-    if (used && size < DUMP_BIG_USED) {
-        d->small_used++;
-        d->small_used_bytes += size;
-        return true;
-    }
-    if (!used && size < DUMP_BIG_FREE) {
-        return true;
-    }
-    if (d->lines++ >= DUMP_MAX) {
-        return true;
-    }
+    dump_t*        d = user;
     const uint8_t* b = ptr;
-    uint16_t       sentinel, line;
-    const char*    file;
-    memcpy(&sentinel, b + 22, sizeof(sentinel));
-    memcpy(&line, b + 20, sizeof(line));
-    memcpy(&file, b + 8, sizeof(file));
-    if (used && sentinel == 0xA1BA && (esp_ptr_in_drom(file) || esp_ptr_external_ram(file))) {
-        ESP_LOGW(TAG, "  %p %8u used  %s:%u", ptr, (unsigned)size, file, line);
-    } else {
-        ESP_LOGW(TAG, "  %p %8u %s", ptr, (unsigned)size, used ? "used" : "free");
+    if (used) {
+        uint16_t    big, small, line;
+        uint32_t    pool;
+        const char* file;
+        memcpy(&big, b + 22, sizeof(big));
+        memcpy(&small, b + 14, sizeof(small));
+        if (big == 0xA1BA) {
+            memcpy(&file, b + 8, sizeof(file));
+            memcpy(&pool, b + 16, sizeof(pool));
+            memcpy(&line, b + 20, sizeof(line));
+            if (!esp_ptr_in_drom(file) && !esp_ptr_external_ram(file)) {
+                file = "?";
+            }
+            dump_site(d, Sys_ArenaPoolName(pool), file, line, size);
+        } else if (small == 0xAD1E) {
+            memcpy(&pool, b + 8, sizeof(pool));
+            dump_site(d, Sys_ArenaPoolName(pool), "(small)", 0, size);
+        } else {
+            dump_site(d, "?", "?", 0, size);
+        }
+        d->used_run++;
+        d->used_run_bytes += size;
+        return true;
     }
+    if (size < DUMP_BIG_FREE) {
+        return true;
+    }
+    if (d->lines++ < DUMP_LINES) {
+        ESP_LOGW(TAG, "  %u live blocks, %u bytes; then %p: %u free", (unsigned)d->used_run,
+                 (unsigned)d->used_run_bytes, ptr, (unsigned)size);
+    }
+    d->used_run       = 0;
+    d->used_run_bytes = 0;
     return true;
 }
 
 static void dump_arena(arena_t* a, size_t wanted) {
-    ESP_LOGW(TAG, "%s: no room for %u bytes; live blocks of %u bytes and more, free ones of %u and more:", a->name,
-             (unsigned)wanted, DUMP_BIG_USED, DUMP_BIG_FREE);
-    dump_t d = {0};
+    ESP_LOGW(TAG, "%s: no room for %u bytes. Free blocks of %u bytes and more:", a->name, (unsigned)wanted,
+             DUMP_BIG_FREE);
+    static dump_t d;  // 600 bytes, off the engine's stack
+    memset(&d, 0, sizeof(d));
     multi_heap_walk(a->heap, dump_block, &d);
-    ESP_LOGW(TAG, "  and %u smaller live blocks, %u bytes", (unsigned)d.small_used, (unsigned)d.small_used_bytes);
+    ESP_LOGW(TAG, "  %u live blocks, %u bytes at the end", (unsigned)d.used_run, (unsigned)d.used_run_bytes);
+    ESP_LOGW(TAG, "%s: live blocks by pool and site:", a->name);
+    for (int i = 0; i < d.nsites; i++) {
+        const dump_site_t* s = &d.sites[i];
+        ESP_LOGW(TAG, "  %5u blocks %8u bytes  %s  %s:%u", (unsigned)s->count, (unsigned)s->bytes,
+                 s->pool ? s->pool : "?", s->file, s->line);
+    }
+    if (d.other_count) {
+        ESP_LOGW(TAG, "  %5u blocks %8u bytes  other sites", (unsigned)d.other_count, (unsigned)d.other_bytes);
+    }
 }
 
 void* Sys_ArenaAlloc(int index, size_t size) {

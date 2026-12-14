@@ -1,0 +1,20 @@
+diff --git a/engine/common/zone.c b/engine/common/zone.c
+--- a/engine/common/zone.c	2026-12-14 20:05:41.459472468 +0100
++++ b/engine/common/zone.c	2026-12-14 20:05:41.470501646 +0100
+@@ -204,6 +204,16 @@
+ 	return "<unknown pool>";
+ }
+ 
++#if XASH_MEM_ARENAS
++// For the platform's heap dumps: the name of the pool a block's header
++// names (NULL for none).
++const char *Sys_ArenaPoolName( poolhandle_t poolptr );
++const char *Sys_ArenaPoolName( poolhandle_t poolptr )
++{
++	return Mem_PoolName( poolptr );
++}
++#endif
++
+ static poolhandle_t Mem_PoolIndex( mempool_t *mempool )
+ {
+ 	return (poolhandle_t)(mempool - poolchain) + 1;
