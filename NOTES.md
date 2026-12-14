@@ -467,6 +467,16 @@ change (old level's models stay until the new level is loaded). Patch
   about 1.4 MB free (build 10: 2.4). The level heap's low-water mark during
   the change to c0a0a: 50,896 bytes free of 7 MB, so it cannot shrink.
 - Next: memory. Build 10 already fell to 101 KB free in c0a0c.
+- Build 12 ended in c0a0c: `_Mem_Alloc: out of memory (alloc size 735.02
+  Kb at engine/client/soundlib/snd_wav.c:324)`, main heap largest block
+  108 KB.
+
+### Build 13 (2026-12-14): memory for the overlay
+
+- Patch 0014: SEPARATE_BLIT (upstream built the two 256-entry tables but
+  its blit still read the 64K-entry ones): `vid` 1 MB -> 656 KB.
+- Patch 0015: surface cache 1.25 MB (was 1.87 MB at 400x240; the cvar
+  comes too late), max_tents 300, max_particles 2048.
 
 ## Lessons for the skill
 
