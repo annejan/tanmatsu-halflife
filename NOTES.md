@@ -758,7 +758,26 @@ across runs even though the frame time is noisy (monsters move).
   `R_PolysetFillSpans8` on the PC.
 - Build 43 (patch 0034, `XASH_SOFT_PIXEL_POOL`): the 16-bit pixels come
   from a pool of their own ("ref_soft pixels"), in the main heap. The level
-  heap then holds only what stays. Not on the badge yet.
+  heap then holds only what stays.
+- Build 43 on the badge: worse. of1a1 stopped at "_Mem_Alloc: out of
+  memory (alloc size 64 Kb at r_image.c:521)": now the main heap was full.
+  The shutdown after that error crashed in `GL_DeleteTexture` (a model
+  freed with a texture half made); the next start showed the crash record.
+  The total was the problem, not only the pieces.
+- PC with the badge's defines (`scout/xash3d-fwgs/build-h32b`): of1a1 holds
+  30.95 MB. Skins and sprites 7.5 MB (r_image.c:83, 852 images, 9 KB on
+  average), sound files 4.7 MB (1 MB on the badge, the cache limit), model
+  geometry 4.2 MB, the surface cache 1.5 MB, client entities 1.45 MB.
+- A counter in `GL_Bind`: in its first 3000 frames of1a1 draws 25 of its
+  634 studio skins (153 KB of 5.7 MB). A level precaches every model it
+  may need (all weapons, all characters).
+- Build 44 (patch 0035, `XASH_SOFT_LAZY_SKINS`): a studio skin keeps its
+  name, size, flags and the offset of its texels in the model file;
+  `GL_Bind` reads them from the file the first time the skin is drawn. Only
+  for models read whole (a `*T.mdl` file's skins are copied in), not for
+  skins recoloured in place. PC: of1a1 30.95 to 25.64 MB. c1a0 with a
+  pistol: same skin as before, the draw animation a frame or two behind
+  (the first draw reads the file).
 
 ## Lessons for the skill
 
