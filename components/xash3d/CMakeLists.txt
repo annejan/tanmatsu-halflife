@@ -79,6 +79,9 @@ set(xash_defines
     # 128 bytes for each of the 1024 texture names, not 256 (patch 0017):
     # the longest name loaded on the tram ride and in c2a1 had 45 characters.
     XASH_SOFT_IMAGE_NAME_LEN=128
+    # World textures as 8-bit indexes, each mip level with 256 colours or
+    # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
+    XASH_SOFT_INDEXED_WORLD=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
     # blocks of its size at once.

@@ -1,6 +1,6 @@
 diff --git a/engine/common/soundlib/soundlib.h b/engine/common/soundlib/soundlib.h
 --- a/engine/common/soundlib/soundlib.h	2026-12-14 16:54:04.266545149 +0100
-+++ b/engine/common/soundlib/soundlib.h	2026-12-14 16:54:04.283439995 +0100
++++ b/engine/common/soundlib/soundlib.h	2026-12-14 17:20:01.841811528 +0100
 @@ -53,6 +53,13 @@
  	uint		flags;		// additional sound flags
  	size_t		size;		// sound unpacked size (for bounds checking)
@@ -17,7 +17,7 @@ diff --git a/engine/common/soundlib/soundlib.h b/engine/common/soundlib/soundlib
  	int		cmd_flags;
 diff --git a/engine/client/soundlib/snd_wav.c b/engine/client/soundlib/snd_wav.c
 --- a/engine/client/soundlib/snd_wav.c	2026-12-14 16:54:04.268904654 +0100
-+++ b/engine/client/soundlib/snd_wav.c	2026-12-14 16:54:04.284204014 +0100
++++ b/engine/client/soundlib/snd_wav.c	2026-12-14 17:20:01.842482362 +0100
 @@ -321,9 +321,23 @@
  
  	// Load the data
@@ -46,8 +46,8 @@ diff --git a/engine/client/soundlib/snd_wav.c b/engine/client/soundlib/snd_wav.c
  	if( sound.width == 2 )
 diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main.c
 --- a/engine/client/soundlib/snd_main.c	2026-12-14 16:54:04.271740085 +0100
-+++ b/engine/client/soundlib/snd_main.c	2026-12-14 16:54:04.284973263 +0100
-@@ -25,11 +25,31 @@
++++ b/engine/client/soundlib/snd_main.c	2026-12-14 17:20:01.843336510 +0100
+@@ -25,11 +25,33 @@
  
  	sound.wav = NULL;
  	sound.size = 0;
@@ -60,8 +60,10 @@ diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main
  static MALLOC_LIKE( FS_FreeSound, 1 ) wavdata_t *SoundPack( void )
  {
 -	wavdata_t *pack = Mem_Malloc( host.soundpool, sizeof( *pack ) + sound.size );
++	wavdata_t *pack;
++
 +#ifdef XASH_SOUND_IN_PLACE
-+	wavdata_t *pack = sound.packed;
++	pack = sound.packed;
 +
 +	if( pack )
 +	{
@@ -80,7 +82,7 @@ diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main
  
  	pack->size = sound.size;
  	pack->loop_start = sound.loopstart;
-@@ -39,10 +59,6 @@
+@@ -39,10 +61,6 @@
  	pack->rate = sound.rate;
  	pack->width = sound.width;
  	pack->channels = sound.channels;
@@ -91,7 +93,7 @@ diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main
  
  	return pack;
  }
-@@ -96,8 +112,21 @@
+@@ -96,8 +114,21 @@
  			byte *f = FS_LoadFile( path, &filesize, false );
  			if( f && filesize > 0 )
  			{
@@ -113,7 +115,7 @@ diff --git a/engine/client/soundlib/snd_main.c b/engine/client/soundlib/snd_main
  			}
  
  			if( success )
-@@ -107,8 +136,21 @@
+@@ -107,8 +138,21 @@
  			f = FS_LoadFile( path, &filesize, false );
  			if( f && filesize > 0 )
  			{

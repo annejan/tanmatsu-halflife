@@ -1,0 +1,668 @@
+diff --git a/ref/soft/r_surf.c b/ref/soft/r_surf.c
+--- a/ref/soft/r_surf.c	2026-12-14 17:19:07.224584698 +0100
++++ b/ref/soft/r_surf.c	2026-12-14 17:20:14.811628245 +0100
+@@ -35,6 +35,25 @@
+ static int        r_lightwidth;
+ static int        r_numhblocks, r_numvblocks;
+ static pixel_t    *r_source, *r_sourcemax;
++#if XASH_SOFT_INDEXED_WORLD
++// a mip level kept as indexes (r_image.c): r_source is NULL
++static const byte    *pbasesource8, *r_source8, *r_sourcemax8;
++static const pixel_t *r_pal8;
++
++static void R_DrawSurfaceBlockIdx_mip0( void );
++static void R_DrawSurfaceBlockIdx_mip1( void );
++static void R_DrawSurfaceBlockIdx_mip2( void );
++static void R_DrawSurfaceBlockIdx_mip3( void );
++static void R_DrawSurfaceBlockIdx_Generic( void );
++static void R_DrawSurfaceBlockIdx_World( void );
++
++static void     (*surfmiptable_idx[4])( void ) = {
++	R_DrawSurfaceBlockIdx_mip0,
++	R_DrawSurfaceBlockIdx_mip1,
++	R_DrawSurfaceBlockIdx_mip2,
++	R_DrawSurfaceBlockIdx_mip3
++};
++#endif
+ 
+ void R_DrawSurfaceBlock8_mip0( void );
+ void R_DrawSurfaceBlock8_mip1( void );
+@@ -299,6 +318,9 @@
+ 	void    (*pblockdrawer)( void );
+ 	image_t *mt;
+ 	uint    sample_size, sample_bits, sample_pot;
++#if XASH_SOFT_INDEXED_WORLD
++	int     basetoff;
++#endif
+ 
+ 	surfrowbytes = r_drawsurf.rowbytes;
+ 
+@@ -321,6 +343,16 @@
+ 	mt = r_drawsurf.image;
+ 
+ 	r_source = mt->pixels[r_drawsurf.surfmip];
++#if XASH_SOFT_INDEXED_WORLD
++	r_source8 = NULL;
++	if( !r_source )
++	{
++		r_source8 = r_drawsurf.surfmip ? mt->mip8[r_drawsurf.surfmip] : mt->index8;
++		r_pal8 = r_drawsurf.surfmip ? mt->mippal[r_drawsurf.surfmip] : mt->pal;
++		if( !r_source8 || !r_pal8 )
++			return;
++	}
++#endif
+ 
+ // the fractional light values should range from 0 to (VID_GRADES - 1) << 16
+ // from a source range of 0 - 255
+@@ -346,6 +378,10 @@
+ 		pblockdrawer = surfmiptable[r_drawsurf.surfmip];
+ 	else
+ 		pblockdrawer = R_DrawSurfaceBlock8_Generic;
++#if XASH_SOFT_INDEXED_WORLD
++	if( r_source8 )
++		pblockdrawer = sample_size == 16 ? surfmiptable_idx[r_drawsurf.surfmip] : R_DrawSurfaceBlockIdx_Generic;
++#endif
+ 
+ // TODO: only needs to be set when there is a display settings change
+ 	horzblockstep = blocksize;
+@@ -356,6 +392,11 @@
+ 	sourcetstep = texwidth;
+ 	r_stepback = tmax * twidth;
+ 
++#if XASH_SOFT_INDEXED_WORLD
++	if( r_source8 )
++		r_sourcemax8 = r_source8 + ( tmax * smax );
++	else
++#endif
+ 	r_sourcemax = r_source + ( tmax * smax );
+ 
+ 	// glitchy and slow way to draw some lightmap
+@@ -374,8 +415,13 @@
+ 		// basetoffset = r_drawsurf.surf->info->lightmapmins[1] * worldlux_t;
+ 		// << 16 components are to guarantee positive values for %
+ 		soffset = (( soffset >> r_drawsurf.surfmip ) + ( smax << 16 )) % smax;
++#if XASH_SOFT_INDEXED_WORLD
++		basetoff = ((( basetoffset >> r_drawsurf.surfmip ) + ( tmax << 16 )) % tmax ) * twidth;
++		basetptr = r_source8 ? NULL : &r_source[basetoff];
++#else
+ 		basetptr = &r_source[(((( basetoffset >> r_drawsurf.surfmip )
+ 					+ ( tmax << 16 )) % tmax ) * twidth )];
++#endif
+ 
+ 		pcolumndest = r_drawsurf.surfdat;
+ 
+@@ -385,9 +431,19 @@
+ 
+ 			prowdestbase = pcolumndest;
+ 
++#if XASH_SOFT_INDEXED_WORLD
++			if( r_source8 )
++			{
++				pbasesource8 = r_source8 + basetoff + soffset;
++				R_DrawSurfaceBlockIdx_World();
++			}
++			else
++#endif
++			{
+ 			pbasesource = basetptr + soffset;
+ 
+ 			R_DrawSurfaceBlock8_World();
++			}
+ 
+ 			soffset = soffset + blocksize;
+ 			if( soffset >= smax )
+@@ -403,8 +459,13 @@
+ 
+ // << 16 components are to guarantee positive values for %
+ 	soffset = (( soffset >> r_drawsurf.surfmip ) + ( smax << 16 )) % smax;
++#if XASH_SOFT_INDEXED_WORLD
++	basetoff = ((( basetoffset >> r_drawsurf.surfmip ) + ( tmax << 16 )) % tmax ) * twidth;
++	basetptr = r_source8 ? NULL : &r_source[basetoff];
++#else
+ 	basetptr = &r_source[(((( basetoffset >> r_drawsurf.surfmip )
+ 				+ ( tmax << 16 )) % tmax ) * twidth )];
++#endif
+ 
+ 	pcolumndest = r_drawsurf.surfdat;
+ 
+@@ -414,6 +475,11 @@
+ 
+ 		prowdestbase = pcolumndest;
+ 
++#if XASH_SOFT_INDEXED_WORLD
++		if( r_source8 )
++			pbasesource8 = r_source8 + basetoff + soffset;
++		else
++#endif
+ 		pbasesource = basetptr + soffset;
+ 
+ 		( *pblockdrawer )();
+@@ -756,6 +822,340 @@
+ 	}
+ }
+ 
++#if XASH_SOFT_INDEXED_WORLD
++// The drawers above for a texture kept as indexes: generated from them,
++// with the texel read through r_pal8.
++
++/*
++================
++R_DrawSurfaceBlockIdx_World
++
++Does not draw lightmap correclty, but scale it correctly. Better than nothing
++================
++*/
++static void R_DrawSurfaceBlockIdx_World( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++	int     lightpos = 0;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[( lightpos / r_lightwidth ) * r_lightwidth];
++		lightright = r_lightptr[( lightpos / r_lightwidth ) * r_lightwidth + 1];
++		lightpos += r_lightwidth / worldlux_s;
++		lightleftstep = ( r_lightptr[( lightpos / r_lightwidth ) * r_lightwidth] - lightleft ) >> ( 4 - r_drawsurf.surfmip );
++		lightrightstep = ( r_lightptr[( lightpos / r_lightwidth ) * r_lightwidth + 1] - lightright ) >> ( 4 - r_drawsurf.surfmip );
++
++		for( i = 0; i < blocksize; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> ( 4 - r_drawsurf.surfmip );
++
++			light = lightright;
++
++			for( b = blocksize - 1; b >= 0; b-- )
++			{
++				// pix = r_pal8[psource[(uint)(b * worldlux_s)]];
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );
++				if( pix == TRANSPARENT_COLOR )
++					prowdest[b] = TRANSPARENT_COLOR;
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++
++
++/*
++================
++R_DrawSurfaceBlockIdx_Generic
++================
++*/
++static void R_DrawSurfaceBlockIdx_Generic( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[0];
++		lightright = r_lightptr[1];
++		r_lightptr += r_lightwidth;
++		lightleftstep = ( r_lightptr[0] - lightleft ) >> ( 4 - r_drawsurf.surfmip );
++		lightrightstep = ( r_lightptr[1] - lightright ) >> ( 4 - r_drawsurf.surfmip );
++
++		for( i = 0; i < blocksize; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> ( 4 - r_drawsurf.surfmip );
++
++			light = lightright;
++
++			for( b = blocksize - 1; b >= 0; b-- )
++			{
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );
++				if( pix == TRANSPARENT_COLOR )
++					prowdest[b] = TRANSPARENT_COLOR;
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++
++
++/*
++================
++R_DrawSurfaceBlockIdx_mip0
++================
++*/
++static void R_DrawSurfaceBlockIdx_mip0( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[0];
++		lightright = r_lightptr[1];
++		r_lightptr += r_lightwidth;
++		lightleftstep = ( r_lightptr[0] - lightleft ) >> 4;
++		lightrightstep = ( r_lightptr[1] - lightright ) >> 4;
++
++		for( i = 0; i < 16; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> 4;
++
++			light = lightright;
++
++			for( b = 15; b >= 0; b-- )
++			{
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );
++				if( pix == TRANSPARENT_COLOR )
++					prowdest[b] = TRANSPARENT_COLOR;
++
++				// pix;
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++
++
++/*
++================
++R_DrawSurfaceBlockIdx_mip1
++================
++*/
++static void R_DrawSurfaceBlockIdx_mip1( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[0];
++		lightright = r_lightptr[1];
++		r_lightptr += r_lightwidth;
++		lightleftstep = ( r_lightptr[0] - lightleft ) >> 3;
++		lightrightstep = ( r_lightptr[1] - lightright ) >> 3;
++
++		for( i = 0; i < 8; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> 3;
++
++			light = lightright;
++
++			for( b = 7; b >= 0; b-- )
++			{
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++
++
++/*
++================
++R_DrawSurfaceBlockIdx_mip2
++================
++*/
++static void R_DrawSurfaceBlockIdx_mip2( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[0];
++		lightright = r_lightptr[1];
++		r_lightptr += r_lightwidth;
++		lightleftstep = ( r_lightptr[0] - lightleft ) >> 2;
++		lightrightstep = ( r_lightptr[1] - lightright ) >> 2;
++
++		for( i = 0; i < 4; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> 2;
++
++			light = lightright;
++
++			for( b = 3; b >= 0; b-- )
++			{
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );;
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++
++
++/*
++================
++R_DrawSurfaceBlockIdx_mip3
++================
++*/
++static void R_DrawSurfaceBlockIdx_mip3( void )
++{
++	int     v, i, b;
++	uint    lightstep, lighttemp, light;
++	pixel_t pix, *prowdest;
++	const byte *psource;
++
++	psource = pbasesource8;
++	prowdest = prowdestbase;
++
++	for( v = 0; v < r_numvblocks; v++ )
++	{
++		// FIXME: make these locals?
++		// FIXME: use delta rather than both right and left, like ASM?
++		lightleft = r_lightptr[0];
++		lightright = r_lightptr[1];
++		r_lightptr += r_lightwidth;
++		lightleftstep = ( r_lightptr[0] - lightleft ) >> 1;
++		lightrightstep = ( r_lightptr[1] - lightright ) >> 1;
++
++		for( i = 0; i < 2; i++ )
++		{
++			lighttemp = lightleft - lightright;
++			lightstep = lighttemp >> 1;
++
++			light = lightright;
++
++			for( b = 1; b >= 0; b-- )
++			{
++				pix = r_pal8[psource[b]];
++				prowdest[b] = BLEND_LM( pix, light );;
++				// ((unsigned char *)vid.colormap)
++				// [(light & 0xFF00) + pix];
++				light += lightstep;
++			}
++
++			psource += sourcetstep;
++			lightright += lightrightstep;
++			lightleft += lightleftstep;
++			prowdest += surfrowbytes;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++}
++#endif // XASH_SOFT_INDEXED_WORLD
++
+ // ============================================================================
+ /*
+ ================
+diff --git a/ref/soft/r_edge.c b/ref/soft/r_edge.c
+--- a/ref/soft/r_edge.c	2026-12-14 17:19:07.227807389 +0100
++++ b/ref/soft/r_edge.c	2026-12-14 17:20:14.813034534 +0100
+@@ -925,7 +925,11 @@
+ 
+ 	pface = s->msurf;
+ 	miplevel = 0;
++#if XASH_SOFT_INDEXED_WORLD
++	cacheblock = R_TexturePixels( R_GetTexture( pface->texinfo->texture->gl_texturenum ));
++#else
+ 	cacheblock = R_GetTexture( pface->texinfo->texture->gl_texturenum )->pixels[0];
++#endif
+ 	cachewidth = 64;
+ 
+ 	if( s->insubmodel )
+@@ -1019,7 +1023,11 @@
+ 
+ 	if( s->flags & SURF_DRAWTURB )
+ 	{
++#if XASH_SOFT_INDEXED_WORLD
++		cacheblock = R_TexturePixels( R_GetTexture( pface->texinfo->texture->gl_texturenum ));
++#else
+ 		cacheblock = R_GetTexture( pface->texinfo->texture->gl_texturenum )->pixels[0];
++#endif
+ 		cachewidth = 64;
+ 		D_CalcGradients( pface );
+ 		TurbulentZ8( s->spans, alpha );
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c	2026-12-14 17:19:07.231229325 +0100
++++ b/ref/soft/r_image.c	2026-12-14 17:20:14.813859528 +0100
+@@ -153,6 +153,111 @@
+ }
+ #endif // XASH_SOFT_INDEXED_SKINS
+ 
++#if XASH_SOFT_INDEXED_WORLD
++/*
++=================
++R_IndexExact / R_ImageFreeMips / R_ImageIndexMips / R_TexturePixels
++
++tanmatsu: keep each mip level of a world texture as 8-bit indexes into a
++palette of its own when it has at most 256 colours (always for mip 0 of a
++WAD texture), so it takes half the memory and draws the same.
++=================
++*/
++static qboolean R_IndexExact( const pixel_t *px, size_t count, byte **pidx, pixel_t **ppal )
++{
++	uint32_t slotkey[512];
++	short    slotidx[512];
++	pixel_t  pal[256];
++	int      n = 0;
++	byte    *idx = Mem_Malloc( r_temppool, count );
++
++	memset( slotidx, -1, sizeof( slotidx ));
++
++	for( size_t i = 0; i < count; i++ )
++	{
++		const uint32_t key = px[i];
++		uint h = ( key * 2654435761u ) >> 23; // 9 bits
++
++		while( slotidx[h] >= 0 && slotkey[h] != key )
++			h = ( h + 1 ) & 511;
++
++		if( slotidx[h] < 0 )
++		{
++			if( n == 256 )
++			{
++				Mem_Free( idx );
++				return false;
++			}
++			slotkey[h] = key;
++			slotidx[h] = n;
++			pal[n++] = px[i];
++		}
++		idx[i] = (byte)slotidx[h];
++	}
++
++	*pidx = idx;
++	*ppal = Mem_Malloc( r_temppool, 256 * sizeof( pixel_t ));
++	memcpy( *ppal, pal, n * sizeof( pixel_t ));
++	return true;
++}
++
++static void R_ImageFreeMips( image_t *tex )
++{
++	for( int j = 1; j < 4; j++ )
++	{
++		if( tex->mip8[j] )
++			Mem_Free( tex->mip8[j] );
++		if( tex->mippal[j] )
++			Mem_Free( tex->mippal[j] );
++		tex->mip8[j] = NULL;
++		tex->mippal[j] = NULL;
++	}
++}
++
++static void R_ImageIndexMips( image_t *tex )
++{
++	R_ImageFreeIndexed( tex );
++	R_ImageFreeMips( tex );
++
++	for( int j = 0; j < tex->numMips && j < 4; j++ )
++	{
++		const size_t count = (size_t)Q_max( 1, tex->width >> j ) * Q_max( 1, tex->height >> j );
++		byte *idx;
++		pixel_t *pal;
++
++		if( !tex->pixels[j] || !R_IndexExact( tex->pixels[j], count, &idx, &pal ))
++			continue;
++
++		if( j == 0 )
++		{
++			tex->index8 = idx;
++			tex->pal = pal;
++		}
++		else
++		{
++			tex->mip8[j] = idx;
++			tex->mippal[j] = pal;
++		}
++		Mem_Free( tex->pixels[j] );
++		tex->pixels[j] = NULL;
++	}
++}
++
++pixel_t *R_TexturePixels( image_t *tex )
++{
++	if( !tex->pixels[0] && tex->index8 && tex->pal )
++	{
++		const size_t count = (size_t)tex->width * tex->height;
++		pixel_t *px = Mem_Malloc( r_temppool, count * sizeof( pixel_t ));
++
++		for( size_t i = 0; i < count; i++ )
++			px[i] = tex->pal[tex->index8[i]];
++		tex->pixels[0] = px;
++	}
++	return tex->pixels[0];
++}
++#endif // XASH_SOFT_INDEXED_WORLD
++
+ /*
+ =================
+ GL_Bind
+@@ -450,6 +555,10 @@
+ #if XASH_SOFT_INDEXED_SKINS
+ 	if( mipCount == 1 )
+ 		R_ImageBuildIndexed( tex, false );
++#if XASH_SOFT_INDEXED_WORLD
++	else if( !tex->alpha_pixels ) // a masked texture keeps its pixels
++		R_ImageIndexMips( tex );
++#endif
+ #endif
+ 
+ 	return true;
+@@ -633,6 +742,9 @@
+ 		Mem_Free( tex->alpha_pixels );
+ #if XASH_SOFT_INDEXED_SKINS
+ 	R_ImageFreeIndexed( tex );
++#if XASH_SOFT_INDEXED_WORLD
++	R_ImageFreeMips( tex );
++#endif
+ #endif
+ 
+ 	memset( tex, 0, sizeof( *tex ));
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h	2026-12-14 17:19:07.234546834 +0100
++++ b/ref/soft/r_local.h	2026-12-14 17:20:14.814632975 +0100
+@@ -331,11 +331,21 @@
+ 	byte           *index8;
+ 	pixel_t        *pal;                                    // 256 pixels[0] values
+ 	pixel_t        *alpha_pal;                              // 256 alpha_pixels values, or NULL
++#if XASH_SOFT_INDEXED_WORLD
++	// a world texture's mips 1 to 3 as indexes (mip 0: index8, pal), each
++	// kept when the level has at most 256 colours; its pixels[] are freed
++	byte           *mip8[4];
++	pixel_t        *mippal[4];
++#endif
+ #endif
+ 
+ 	uint           hashValue;
+ 	struct image_s *nextHash;
+ } image_t;
++#if XASH_SOFT_INDEXED_WORLD
++// the 16-bit pixels of mip 0, made from the indexes on first use
++pixel_t *R_TexturePixels( image_t *tex );
++#endif
+ 
+ //
+ // gl_beams.c
