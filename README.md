@@ -51,7 +51,7 @@ SD card, in the folder `/halflife`:
 |---|---|
 | `valve/pak0.pak` | the game's files in one PAK, from `tools/make-pak.py` |
 | `valve/*.wad`, `valve/liblist.gam` | loose, as `tools/make-pak.py` leaves them |
-| `valve/extras.pk3` | the menu art of Xash3D FWGS, from its build |
+| `valve/extras.pk3` | optional: the menu art of Xash3D FWGS, from its build or a release; without it the menu has text buttons on grey |
 
 Pack the game folder with:
 
