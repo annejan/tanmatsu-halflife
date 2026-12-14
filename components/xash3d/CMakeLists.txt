@@ -55,6 +55,9 @@ set(xash_defines
     MAX_SFX=2048
     # 1 MB: build 7 ran out of memory at the first level change (c0a0a)
     "XASH_SOUND_CACHE_LIMIT=(1024*1024)"
+    # One level's save state in one block: 4 MB (upstream) did not fit at
+    # the first level change (build 8). c2a1 needs 131 KB.
+    SAVE_HEAPSIZE=0x100000
     XASH_MINIZ=1
     MINIZ_NO_ARCHIVE_APIS
     "ALLOCA_H=<alloca.h>"
