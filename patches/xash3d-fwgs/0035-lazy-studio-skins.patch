@@ -1,0 +1,193 @@
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -345,6 +345,14 @@
+ #endif
+ #endif
+ 
++#if XASH_SOFT_LAZY_SKINS
++	// tanmatsu: a studio skin is read from its model file when it is first
++	// drawn. > 0: the offset of its texels in the file, not read yet;
++	// -1: the read failed (the default texture is drawn)
++	int            lazy_offset;
++	int            lazy_flags;                              // mstudiotexture_t flags
++#endif
++
+ 	uint           hashValue;
+ 	struct image_s *nextHash;
+ } image_t;
+@@ -381,6 +389,9 @@
+ // gl_image.c
+ //
+ image_t *R_GetTexture( unsigned int texnum );
++#if XASH_SOFT_LAZY_SKINS
++int GL_LoadTextureLazy( const char *name, int width, int height, int flags, int offset, int studioflags );
++#endif
+ 
+ // tanmatsu: a texture's 16-bit pixels, which an indexed texture frees once
+ // its 8-bit indexes are made, come from a pool of their own: in the port's
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -246,8 +246,16 @@
+ 	}
+ }
+ 
++#if XASH_SOFT_LAZY_SKINS
++static void R_ImageLoadLazy( image_t *tex );
++#endif
++
+ pixel_t *R_TexturePixels( image_t *tex )
+ {
++#if XASH_SOFT_LAZY_SKINS
++	if( tex->lazy_offset > 0 )
++		R_ImageLoadLazy( tex );
++#endif
+ 	if( !tex->pixels[0] && tex->index8 && tex->pal )
+ 	{
+ 		const size_t count = (size_t)tex->width * tex->height;
+@@ -270,6 +278,16 @@
+ {
+ 	image_t *image = &r_images[texnum];
+ 
++#if XASH_SOFT_LAZY_SKINS
++	if( image->lazy_offset )
++	{
++		if( image->lazy_offset > 0 )
++			R_ImageLoadLazy( image );
++		if( !IMAGE_HAS_DATA( image ))
++			image = &r_images[tr.defaultTexture];
++	}
++#endif
++
+ #if XASH_SOFT_INDEXED_SKINS
+ 	// the polyset spans read 8-bit skins only: index a 16-bit texture
+ 	// (a world texture through TriAPI) when it is first bound
+@@ -829,6 +847,102 @@
+ 	return tex - r_images;
+ }
+ 
++#if XASH_SOFT_LAZY_SKINS
++/*
++================
++GL_LoadTextureLazy
++
++tanmatsu: a studio skin without its texels. A level precaches every model
++it may need; Opposing Force's of1a1 loads 634 skins (5.7 MB of texels) and
++draws 25 of them (153 KB) in its first 3000 frames. The skin is read from
++its model file when it is first drawn (R_ImageLoadLazy).
++================
++*/
++int GL_LoadTextureLazy( const char *name, int width, int height, int flags, int offset, int studioflags )
++{
++	image_t *tex;
++
++	if( !GL_CheckTexName( name ))
++		return 0;
++
++	if(( tex = GL_TextureForName( name )))
++		return tex - r_images;
++
++	if( width <= 0 || height <= 0 || offset <= 0 )
++		return 0;
++
++	tex = GL_AllocTexture( name, flags );
++	GL_SetTextureDimensions( tex, width, height, 1 );
++	tex->lazy_offset = offset;
++	tex->lazy_flags = studioflags;
++
++	return tex - r_images;
++}
++
++/*
++================
++R_ImageLoadLazy
++
++The skin "#models/foo/skin.mdl" is in models/foo.mdl: its texels and
++palette at lazy_offset, as Mod_LoadStudioModel read them from the file.
++================
++*/
++static void R_ImageLoadLazy( image_t *tex )
++{
++	const size_t texels = (size_t)tex->srcWidth * tex->srcHeight;
++	const size_t size = sizeof( mstudiotexture_t ) + texels + 768;
++	const int offset = tex->lazy_offset;
++	char path[sizeof( tex->name ) + 8];
++	mstudiotexture_t *pt;
++	rgbdata_t *pic;
++	qboolean ok = false;
++	file_t *f;
++	char *slash;
++
++	tex->lazy_offset = -1; // stays when the read fails
++
++	if( tex->name[0] != '#' )
++		return;
++	Q_strncpy( path, tex->name + 1, sizeof( path ));
++	slash = Q_strrchr( path, '/' );
++	if( !slash )
++		return;
++	Q_strncpy( slash, ".mdl", sizeof( path ) - ( slash - path ));
++
++	pt = Mem_Calloc( r_temppool, size );
++	pt->width = tex->srcWidth;
++	pt->height = tex->srcHeight;
++	pt->flags = tex->lazy_flags;
++
++	f = gEngfuncs.fsapi->Open( path, "rb", false );
++	if( f )
++	{
++		ok = gEngfuncs.fsapi->Seek( f, offset, SEEK_SET ) == 0
++			&& gEngfuncs.fsapi->Read( f, pt + 1, texels + 768 ) == (fs_offset_t)( texels + 768 );
++		gEngfuncs.fsapi->Close( f );
++	}
++
++	if( ok )
++	{
++		gEngfuncs.Image_SetForceFlags( 0 );
++		gEngfuncs.Image_SetMDLPointer( (byte *)( pt + 1 ));
++		pic = gEngfuncs.FS_LoadImage( tex->name, (byte *)pt, size );
++		if( pic )
++		{
++			GL_ProcessImage( tex, pic );
++			if( GL_UploadTexture( tex, pic ))
++				tex->lazy_offset = 0;
++			gEngfuncs.FS_FreeImage( pic );
++		}
++	}
++
++	if( tex->lazy_offset )
++		gEngfuncs.Con_Printf( S_WARN "%s: no skin %s in %s\n", __func__, tex->name, path );
++
++	Mem_Free( pt );
++}
++#endif
++
+ /*
+ ================
+ GL_LoadTextureArray
+diff --git a/ref/soft/r_studio.c b/ref/soft/r_studio.c
+--- a/ref/soft/r_studio.c
++++ b/ref/soft/r_studio.c
+@@ -3062,6 +3062,21 @@
+ 	if( FBitSet( ptexture->flags, STUDIO_NF_NOMIPS ))
+ 		SetBits( flags, TF_NOMIPMAP );
+ 
++#if XASH_SOFT_LAZY_SKINS
++	// read from the file when first drawn: only a model read whole (a
++	// *T.mdl file's skins are copied into it), not a skin that is
++	// recoloured in place, and not one whose source is kept
++	if( !tx && (void *)phdr == mod->cache.data && !FBitSet( flags, TF_KEEP_SOURCE ))
++	{
++		Q_snprintf( texname, sizeof( texname ), "#%s/%s.mdl", mdlname, name );
++		ptexture->index = GL_LoadTextureLazy( texname, ptexture->width, ptexture->height,
++			flags, ptexture->index, ptexture->flags );
++		if( !ptexture->index )
++			ptexture->index = tr.defaultTexture;
++		return;
++	}
++#endif
++
+ 	// NOTE: replace index with pointer to start of imagebuffer, ImageLib expected it
+ 	// ptexture->index = (int)((byte *)phdr) + ptexture->index;
+ 	gEngfuncs.Image_SetMDLPointer((byte *)phdr + ptexture->index );

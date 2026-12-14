@@ -88,6 +88,9 @@ set(xash_defines
     # indexes in the level heap (patch 0034): Opposing Force's of1a1 left
     # 2 MB free there in pieces of 143 KB and less (build 42).
     XASH_SOFT_PIXEL_POOL=1
+    # A studio skin is read from its model file when first drawn (patch
+    # 0035): of1a1 loads 634 skins (5.7 MB) and draws 25 at the start.
+    XASH_SOFT_LAZY_SKINS=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
