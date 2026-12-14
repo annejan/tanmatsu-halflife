@@ -609,6 +609,30 @@ c2a1, unattended (map c2a1 from the menu), level loaded + client connected:
 - A screenshot in c2a1 fails: "Image_SavePNG: deflateInit failed", most
   likely no memory for deflate's state there. c1a0's worked (build 17).
 
+### Builds 26 to 29 (2026-12-14): play profile, float maths, blit on core 1
+
+Unattended play profiles in c2a1 (`joystick.cfg`: `map c2a1`, 800 frames,
+then quit). Shares of all samples on the engine's core, so they compare
+across runs even though the frame time is noisy (monsters move).
+
+| Build | Change | D_DrawSpans16 | ROM (soft double) | R_BlitScreen | memcpy |
+|---|---|---|---|---|---|
+| 25 | - | 13.4% | 11.9% | 7.9% | |
+| 26 | hlsdk: `sin`, `cos`, `sqrt` and others as float (`port/hl_float_math.h`) | 14.5% | 10.0% | 8.3% | |
+| 27 | engine: `SinCos` and mathlib trig as float (patch 0025) | 14.5% | 5.4% | 8.2% | 1.0% |
+| 29 | picture converted and presented on core 1 (patch 0026) | 14.8% | 6.0% | gone | 3.7% |
+
+- Build 27: the overlay calls no double maths function any more (checked by
+  address). What is left in ROM comes from the engine: `R_RecursiveWorldNode`,
+  `MSG_InitExt`, `R_EmitEdge`, `R_PolysetCalcGradients`.
+- Build 28/29: `R_BlitScreen` hands the picture to `R_BlitScreenHook`
+  (`port/hl_vid.c`): a 192 KB memcpy into a staging buffer, then a task on
+  core 1 converts it to RGB565 and presents it. Net about 5.5% of the
+  engine core. fps in the same windows of the run: 9.0-9.2 became 9.3-9.7.
+  It costs 192 KB of PSRAM: about 600 KB is left in c2a1.
+- Build 28 did not start at all: see the lesson about AppFS and stale cache
+  lines. Build 29 adds the fix (`main/entry.c`).
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -725,3 +749,5 @@ c2a1, unattended (map c2a1 from the menu), level loaded + client connected:
   of the stats, with folders 70%. Empty it on every call that can create
   a path. Source: components/xash3d/port/hl_cwd.c (builds 24, 25).
   Badge: yes. Belongs: storage-memory.md, "Read speed".
+- The AppFS bootloader can leave stale flash cache lines. Before it starts an app it maps the app's file at 0x40000000 to read the segment headers, then maps the segments where they belong (badgeteam/appfs 2.1.0, `bootloader_main/appfs_flashfunctions_wrapper.c`, `mmap_and_start_app`). Its invalidation does not reach every line. In Half-Life build 28 the header of segment 4 was at file offset 0x1a6438, and the app's `g_mmu_mem_regions` at 0x401a6404, in the same line: `esp_mmu_map_init` read image bytes as a region size and asserted (`assert failed: 0x4012883a`), before the first log line, and the badge went back to the launcher. The line that goes stale lies a few KB before the end of DROM, and what sits there changes with each build: any app can hit it after an unrelated change. Fix in the app: an entry point in IRAM that calls `Cache_Invalidate_Addr(CACHE_MAP_MASK, SOC_IROM_LOW, 4 MB)` and then `call_start_cpu0`, linked with `-Wl,-e,hl_call_start_cpu0` (tanmatsu-halflife `main/entry.c`, `main/CMakeLists.txt`). Flash lines are never dirty, so dropping them is safe. Source: build 28/29 boot logs. Badge: yes. Belongs: port-game `symptoms/9-install.md` (app returns to the launcher at once) and the tanmatsu skill.
+- To see why an app goes straight back to the launcher, open the P4's tty within a second of `app_start` and read for about 10 s: the panic of the app's first boot comes before the launcher's own log. `console_read` started after the boot only sees the launcher. Source: build 28. Badge: yes. Belongs: tanmatsu `references/serial.md`.
