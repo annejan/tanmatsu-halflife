@@ -697,6 +697,33 @@ across runs even though the frame time is noisy (monsters move).
   halflife.bin, valve.ovl and the SDK licence; the human chose to bundle
   valve.ovl as an asset of the app repository package.
 
+### Builds 39 and 40 (2026-12-14): Opposing Force and Blue Shift
+
+- Build 39: hlsdk-portable's `opfor` and `bshift` branches as submodules,
+  with our two hlsdk patches (both apply unchanged). Each game links into
+  its own overlay: valve.ovl 956,552 bytes (1,229,072 in memory),
+  bshift.ovl 962,464 (1,234,896), gearbox.ovl 1,232,912 (1,524,000). The
+  area grows to 1536 KB; what a game leaves of it goes to the PSRAM heap
+  (`heap_caps_add_region_with_caps`), so Half-Life keeps its memory.
+  `tools/gen-game-lists.py` makes the branches' source and export lists
+  from master's: same output as master's own lists, apart from entities
+  inside `#if 0`.
+- A game picker at start when more than one game is on the card; the last
+  pick in `/halflife/game.txt`. The engine's change game ends in `execv`:
+  it writes `/halflife/nextgame.txt` and calls `esp_restart()`, which boots
+  the same app (the launcher's boot selection stays in RTC memory).
+- CI had never run: the workflow listened to `main`, the branch is
+  `master`. First run green (reuse and build).
+- PC tests (i386, offscreen): stale PC binaries (engine and renderer from
+  different patch levels) gave `D_SCAlloc: bad cache size 0`; a client built
+  without `HISTORY_MAX=16` crashed in `Mod_StudioExtradata` (of3a4). With
+  matching builds all 43 Opposing Force maps and all 37 Blue Shift maps
+  load.
+- Build 40 (patch 0032): 1536 texture slots, not 1024. Opposing Force's
+  of1a1 stopped at "MAX_TEXTURES limit exceeds". Fresh start per map:
+  Opposing Force 945 to 1108, Blue Shift 607 to 1017. Slots stay taken
+  across level changes: 1265 after all 43 Opposing Force maps. +114 KB PSRAM.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -821,3 +848,6 @@ across runs even though the frame time is noisy (monsters move).
 
 - A hang on the quit to the launcher can look like a crash of the game: the SD log ends with "To the launcher", the panel is dark and the console silent, and JTAG shows both cores in ESP-IDF's power code. Stop every task that drives a peripheral (here a picture task on core 1 that starts PPA work) before `bsp_device_restart_to_launcher()`; waiting for the last picture is not enough while another task can start the next one. Source: tanmatsu-halflife builds 34 to 36, `hl_vid_stop()`. Badge: yes. Belongs: port-game `symptoms/1-black-screen.md`.
 - dr_mp3 (one header, public domain or MIT-0) stands in for an engine's mpg123 with a few dozen lines: positions in PCM frames, `drmp3_init` with read and seek callbacks over the engine's file system, its allocator on the engine's pool. Source: tanmatsu-halflife `port/hl_codecs.c` (b23d49d). Badge: decoding only on the PC so far. Belongs: port-game `audio.md`.
+
+- An app that wants to start itself again (here: another game) only needs `esp_restart()`: the launcher's AppFS boot selection stays in RTC memory and the bootloader boots the same app; `bsp_device_restart_to_launcher()` is the call that clears it. Pass the choice in a file on the card. Source: tanmatsu-halflife `main/main.c` `hl_change_game` (0e8de90), badge-bsp `stub/badge_bsp_device.c:50-66`. Badge: not yet. Belongs: tanmatsu `references/conventions.md`.
+- On the PC, test with the engine, renderer and game code all from one patch level and with the same struct defines (`HISTORY_MAX`): a mismatch crashes in places that look like real bugs. Run with `SDL_VIDEODRIVER=offscreen`: an error dialog in a window pops up on the human's desktop. Source: tanmatsu-halflife NOTES, builds 39 and 40. Badge: no. Belongs: port-game `diagnostics.md`, "Test on the host first".
