@@ -477,6 +477,25 @@ change (old level's models stay until the new level is loaded). Patch
   its blit still read the 64K-entry ones): `vid` 1 MB -> 656 KB.
 - Patch 0015: surface cache 1.25 MB (was 1.87 MB at 400x240; the cvar
   comes too late), max_tents 300, max_particles 2048.
+- On the badge: more free than build 10 despite the overlay (c0a0 2.56
+  MB main heap free, c0a0a 3.0 MB; c0a0a 16 to 21 fps), but the change to
+  c0a0c fails as in build 9: `_Mem_Alloc: out of memory (alloc size
+  805.95 Kb at mod_bmodel.c:3952)`. The level heap's low-water mark was
+  46 KB; during c0a0b it had only 1.13 MB free (build 10: 2.28): overflow
+  from the cut-up main heap (largest block 336 KB with 1.6 MB free) went
+  into it and stayed.
+- Host, every allocation of 128 KB or more from c0a0 to c0a0c (pool,
+  count, largest, average life): FileSystem Pool 54, 2.2 MB (c0a0a.bsp
+  read whole), 0.12 s; SoundLib Pool 14, 823 KB, 0.67 s; Client Edicts
+  Zone one per level, 1.45 MB; maps 4 to 7 per level, 806 KB; models up
+  to 277 KB, one level (patch 0010 frees them all at a change). Studio
+  model skins are not freed with their model (ref/soft/r_context.c:72,
+  Mod_StudioUnloadTextures commented out): maybe the MAX_TEXTURES leak.
+- Next: give each lifetime its own place. Everything of one level (world,
+  models and their skins, client edicts, the BSP read buffer) in the level
+  heap, which is empty at every change; whole-file read buffers in a
+  scratch heap; the main heap only for what lives for the whole game.
+
 
 ## Lessons for the skill
 
