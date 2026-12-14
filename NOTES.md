@@ -570,6 +570,45 @@ change (old level's models stay until the new level is loaded). Patch
   (17%) are spread: SinCos, vsnprintf, the mixer, Mod_FindModelOrigin,
   FS_Search_PAK, each 1-2%.
 
+### Builds 21 to 23 (2026-12-14): faster lookups at load
+
+c2a1, unattended (map c2a1 from the menu), level loaded + client connected:
+
+| Build | Change | Level loaded | Client connected |
+|---|---|---|---|
+| 19 | profiler | 6.19 s | 13.68 s |
+| 20 | dropped-frame loop, TriAPI float (0022) | 6.20 s | 5.34 s |
+| 21 | FAT case-insensitive, origin table (0023) | 4.73 s | 4.36 s |
+| 22 | PAK search by literal prefix (0024) | 4.57 s | 3.86 s |
+| 23 | open/stat counters | 7.76 s (?) | 3.98 s |
+
+- 21: the engine took the FAT card for case-sensitive, so each lookup of
+  a file only in the PAK listed the folder again. Mod_FindModelOrigin
+  parsed all entities per submodel; the one-pass table gives the same
+  origins for 6596 submodels on 72 maps (host).
+- 22: the image loader's FS_Search("name.*") ran matchpattern on all
+  4247 PAK entries and their folders; the prefix filter returns the same
+  lists (host, 9 maps, 15 patterns with results).
+- 23: a load does only 57 opens (165 ms), but 3792 stat calls (685 ms),
+  nearly all for files that are only in the PAK. Level loaded 7.76 s in
+  this one run, against 4.57 s the run before: not explained yet.
+- The rest of the load: about 3 s waiting on the card (16.6 MB), the
+  rest CPU spread thin (texture upload, studio skins, surfaces).
+
+### Builds 24 and 25 (2026-12-14): a cache of missing paths
+
+- 24: stat() remembers paths it found missing (64-bit path hashes, 8192
+  slots), emptied by every call that can create a file (open with
+  O_CREAT/O_WRONLY/O_RDWR, fopen with w/a/+, mkdir, rename). Only 648 of
+  6400 stats were repeats: each resource is looked up once.
+- 25: a path below a folder known to be missing is missing too
+  (valve/models, valve/sound: only the PAK has them). Unattended
+  save/load test: stats on the card 8228 (1353 ms) in build 24, 2039
+  (376 ms) in build 25 up to the same point; save and load work; c1a0
+  from the save: level loaded 3.53 s, client connected 1.34 s.
+- A screenshot in c2a1 fails: "Image_SavePNG: deflateInit failed", most
+  likely no memory for deflate's state there. c1a0's worked (build 17).
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
@@ -679,3 +718,10 @@ change (old level's models stay until the new level is loaded). Patch
   sampled stack instead: in Half-Life that found 30% of a level load in
   one loop of double compares. Source: NOTES.md, builds 19 and 20;
   tools/profile_ovl.py. Badge: yes. Belongs: diagnostics.md, "Profiler".
+- An engine that looks for every resource as a loose file before its
+  package makes one stat per resource, nearly all for a path that does
+  not exist, each a FAT path walk (0.17 ms on the badge). Remember missing
+  folders, not only missing files: a cache of missing files alone hit 10%
+  of the stats, with folders 70%. Empty it on every call that can create
+  a path. Source: components/xash3d/port/hl_cwd.c (builds 24, 25).
+  Badge: yes. Belongs: storage-memory.md, "Read speed".

@@ -200,8 +200,9 @@ static void heartbeat(void) {
                  (unsigned long)io.cache_bypass);
         hl_open_stats_t op;
         hl_open_stats(&op);
-        ESP_LOGI(TAG, "opens: %lu in %lu ms; stats: %lu in %lu ms", (unsigned long)op.open_calls,
-                 (unsigned long)op.open_ms, (unsigned long)op.stat_calls, (unsigned long)op.stat_ms);
+        ESP_LOGI(TAG, "opens: %lu in %lu ms; stats: %lu in %lu ms, %lu answered from the missing-path cache",
+                 (unsigned long)op.open_calls, (unsigned long)op.open_ms, (unsigned long)op.stat_calls,
+                 (unsigned long)op.stat_ms, (unsigned long)op.stat_cached);
         last_frames = frames;
         last_shown  = shown.presented;
         last_us     = now;
