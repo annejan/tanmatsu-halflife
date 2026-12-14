@@ -1,0 +1,48 @@
+diff --git a/filesystem/pak.c b/filesystem/pak.c
+--- a/filesystem/pak.c	2026-12-14 18:15:05.033759271 +0100
++++ b/filesystem/pak.c	2026-12-14 18:15:05.042917723 +0100
+@@ -246,12 +246,44 @@
+ 
+ ===========
+ */
++#if XASH_FS_PAK_PREFIX_SEARCH
++// matchpattern's comparison of a literal character
++static inline qboolean FS_PatternCharMatches( int c1, int c2 )
++{
++	if( c1 >= 'A' && c1 <= 'Z' )
++		c1 += 'a' - 'A';
++	if( c2 >= 'A' && c2 <= 'Z' )
++		c2 += 'a' - 'A';
++	return c1 == c2;
++}
++#endif
++
+ static void FS_Search_PAK( searchpath_t *search, stringlist_t *list, const char *pattern, int caseinsensitive )
+ {
+ 	string temp;
++#if XASH_FS_PAK_PREFIX_SEARCH
++	// every name that can match, and every folder in its path that can,
++	// starts with the pattern's literal characters before its first
++	// wildcard: the image loader searches "name.*" for each texture, so
++	// most entries are skipped without matchpattern
++	size_t prefix = strcspn( pattern, "*?" );
++#endif
+ 
+ 	for( int i = 0; i < search->pack->numfiles; i++ )
+ 	{
++#if XASH_FS_PAK_PREFIX_SEARCH
++		const char *name = search->pack->files[i].name;
++		size_t k;
++
++		for( k = 0; k < prefix && name[k]; k++ )
++		{
++			if( !FS_PatternCharMatches( name[k], pattern[k] ))
++				break;
++		}
++
++		if( k < prefix )
++			continue;
++#endif
+ 		Q_strncpy( temp, search->pack->files[i].name, sizeof( temp ));
+ 		while( temp[0] )
+ 		{

@@ -89,6 +89,9 @@ set(xash_defines
     # listing per lookup; submodel origins from one pass over the entities.
     XASH_FS_CASE_INSENSITIVE=1
     XASH_MODEL_ORIGIN_TABLE=1
+    # PAK search skips names without the pattern's literal prefix (patch
+    # 0024): the image loader searches "name.*" in 4000+ entries per texture.
+    XASH_FS_PAK_PREFIX_SEARCH=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
     # blocks of its size at once.
