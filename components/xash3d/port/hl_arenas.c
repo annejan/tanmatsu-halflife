@@ -22,6 +22,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "hl_port.h"
 #include "multi_heap.h"
 
@@ -85,9 +86,65 @@ int Sys_ArenaOwns(const void* ptr) {
     return arena_of(ptr) != NULL;
 }
 
+// What still lives in an arena when a big block does not fit: each live
+// block of 4 KB and more, with the file and line that allocated it when it
+// is one of zone.c's blocks (common/zone.c, memheader_t: on ILP32 the
+// filename at offset 8, the line at 20, the sentinel 0xA1BA at 22), and
+// each free block of 64 KB and more.
+#define DUMP_BIG_USED (4 * 1024)
+#define DUMP_BIG_FREE (64 * 1024)
+#define DUMP_MAX      80
+
+typedef struct {
+    int    lines;
+    size_t small_used, small_used_bytes;
+} dump_t;
+
+static bool dump_block(void* ptr, size_t size, int used, void* user) {
+    dump_t* d = user;
+    if (used && size < DUMP_BIG_USED) {
+        d->small_used++;
+        d->small_used_bytes += size;
+        return true;
+    }
+    if (!used && size < DUMP_BIG_FREE) {
+        return true;
+    }
+    if (d->lines++ >= DUMP_MAX) {
+        return true;
+    }
+    const uint8_t* b = ptr;
+    uint16_t       sentinel, line;
+    const char*    file;
+    memcpy(&sentinel, b + 22, sizeof(sentinel));
+    memcpy(&line, b + 20, sizeof(line));
+    memcpy(&file, b + 8, sizeof(file));
+    if (used && sentinel == 0xA1BA && (esp_ptr_in_drom(file) || esp_ptr_external_ram(file))) {
+        ESP_LOGW(TAG, "  %p %8u used  %s:%u", ptr, (unsigned)size, file, line);
+    } else {
+        ESP_LOGW(TAG, "  %p %8u %s", ptr, (unsigned)size, used ? "used" : "free");
+    }
+    return true;
+}
+
+static void dump_arena(arena_t* a, size_t wanted) {
+    ESP_LOGW(TAG, "%s: no room for %u bytes; live blocks of %u bytes and more, free ones of %u and more:", a->name,
+             (unsigned)wanted, DUMP_BIG_USED, DUMP_BIG_FREE);
+    dump_t d = {0};
+    multi_heap_walk(a->heap, dump_block, &d);
+    ESP_LOGW(TAG, "  and %u smaller live blocks, %u bytes", (unsigned)d.small_used, (unsigned)d.small_used_bytes);
+}
+
 void* Sys_ArenaAlloc(int index, size_t size) {
     arena_t* a = arena_get(index);
-    return a != NULL ? multi_heap_malloc(a->heap, size) : NULL;
+    if (a == NULL) {
+        return NULL;
+    }
+    void* ptr = multi_heap_malloc(a->heap, size);
+    if (ptr == NULL && size >= 512 * 1024) {
+        dump_arena(a, size);
+    }
+    return ptr;
 }
 
 void Sys_ArenaFree(void* ptr) {
