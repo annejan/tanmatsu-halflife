@@ -90,3 +90,23 @@ path = "components/xash3d/port/third_party/dr_mp3.h"
 precedence = "override"
 SPDX-FileCopyrightText = "2018-2026 David Reid"
 SPDX-License-Identifier = "Unlicense OR MIT-0"
+
+# The app repository package: metadata, icons, the CI workflow.
+[[annotations]]
+path = ["metadata/metadata.json", "metadata/icon*.png", ".github/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The licence texts that travel with the package.
+[[annotations]]
+path = "metadata/LICENSE"
+precedence = "override"
+SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc."
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = "metadata/LICENSE-HLSDK.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Valve Corporation"
+SPDX-License-Identifier = "LicenseRef-HLSDK"

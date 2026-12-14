@@ -1,0 +1,29 @@
+{
+  "name": "Half-Life",
+  "repository_url": "https://github.com/annejan/tanmatsu-halflife",
+  "categories": ["games"],
+  "version": "0.1.0",
+  "icon": {
+    "16x16": "icon16.png",
+    "32x32": "icon32.png",
+    "64x64": "icon64.png"
+  },
+  "author": "Valve - Xash3D FWGS - Tanmatsu port by Anne Jan Brouwer",
+  "license_type": "GPL-3.0-or-later AND LicenseRef-HLSDK",
+  "license_file": "LICENSE",
+  "description": "Half-Life (1998) on Xash3D FWGS with music and sound. Bring your own data - the valve folder of a Steam install packed into pak0.pak in /halflife/valve on the SD card (tools/make-pak.py). Installs to the SD card.",
+  "application": [
+    {
+      "targets": ["tanmatsu"],
+      "revision": 1,
+      "bsp_version": 2,
+      "type": "appfs",
+      "executable": "halflife.bin",
+      "external_only": true,
+      "assets": [
+        { "source_file": "valve.ovl", "target_file": "valve.ovl" },
+        { "source_file": "LICENSE-HLSDK.txt", "target_file": "LICENSE-HLSDK.txt" }
+      ]
+    }
+  ]
+}

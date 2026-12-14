@@ -11,26 +11,33 @@ build is configured. This repository adds the badge's platform layer in
 `components/xash3d/port/` and `main/`, on
 [tanmatsu-port-kit](https://github.com/annejan/tanmatsu-port-kit).
 
-**Status: work in progress, not released.** On the badge:
+**Status: playable, not yet released.** On the badge (builds 34 to 38):
 
-- The menu runs at 26 to 52 frames a second.
-- Hazard Course plays at 12 to 15 frames a second.
-- A new game plays through the tram ride at 6 to 21 frames a second.
-- A level takes 16 to 21 s to load, then about 30 s more before the first
-  frame.
-- Memory is tight: the game uses almost all of the 32 MB PSRAM.
-- There is no music yet (Half-Life's music is MP3).
+- A new game plays from the tram ride on at 8 to 22 frames a second,
+  15 in the middle.
+- A level loads in 3 to 7 s.
+- Saving and loading work; saves survive a new build.
+- The biggest levels of the first chapters (c1a1, c1a2) and c5a1 load.
+  Memory is tight: the game uses almost all of the 32 MB PSRAM.
+- Music plays (MP3, through dr_mp3).
 - Opposing Force and Blue Shift do not work yet.
 
 `NOTES.md` has every build, what it changed and what was measured.
 
-## No binary release yet
+## The game code is a file of its own
 
-The engine is under the GPL version 3 or later. The game code is under
-Valve's Half-Life 1 SDK licence, which is not compatible with the GPL. For
-now the build links both into one app, so the app cannot be distributed.
-Before a release, the game code must move out of the app into a file of its
-own on the SD card. Build it yourself, for your own badge.
+The engine is under the GPL version 3 or later. The game code,
+hlsdk-portable, is under Valve's Half-Life 1 SDK licence, which is not
+compatible with the GPL. So the game code is not in the app: it is linked
+into `valve.ovl`, which the app loads from the SD card at start. The SDK
+licence allows its distribution free of charge, with its licence text
+(`LICENSES/LicenseRef-HLSDK.txt`).
+
+`valve.ovl` belongs to one build of the app: the app refuses an overlay of
+another build. The app repository package brings both, with the SDK
+licence; they install to `/sd/apps/com.annejan.halflife/`. A build of your
+own: copy its `build/tanmatsu/valve.ovl` to `/halflife/valve.ovl` on the
+card. The app looks in `/sd/apps/com.annejan.halflife/` first.
 
 ## Game data
 
