@@ -421,6 +421,12 @@ change (old level's models stay until the new level is loaded). Patch
   shrinks at every change: 4.8, 2.75, 1.67 MB; free PSRAM in c0a0b 2.5
   MB. After "level loaded" another 30 s pass at 0 fps before the first
   frames (client precache from the card?): to measure.
+- 9, further: c0a0b -> c0a0c fails: `_Mem_Alloc: out of memory (alloc
+  size 805.95 Kb at mod_bmodel.c:3952)` (the map's lighting), with 3.1 MB
+  free but the largest block 1.7 MB. Fragmentation: each change frees and
+  reloads the map (2.65 MB pool in c0a0) and its textures (ref_soft zone
+  6.8 MB holds every texture), and long-lived allocations land in between.
+
 
 ## Lessons for the skill
 
