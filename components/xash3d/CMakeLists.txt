@@ -73,6 +73,11 @@ set(xash_defines
     # the first level change (build 8). c2a1 needs 131 KB.
     SAVE_HEAPSIZE=0x100000
     XASH_GAME_OVERLAY=${hl_game_overlay}
+    # Memory for the game overlay (1.23 MB of PSRAM, build 12):
+    SEPARATE_BLIT                           # two 256-entry tables, not 384 KB (patch 0014)
+    "XASH_SOFT_SURFCACHE_SIZE=(1280*1024)"  # was 1.87 MB at 400x240 (patch 0015)
+    DEFAULT_MAX_TENTS=300                   # was 500, x1724 bytes (patch 0015)
+    DEFAULT_MAX_PARTICLES=2048              # was 4096, x56 bytes (patch 0015)
     # Each level's world model and textures in a heap of their own
     # (patch 0012, port/hl_levelheap.c): after two level changes the main
     # heap was cut into pieces too small for c0a0c's lighting (build 9).

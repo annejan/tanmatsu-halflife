@@ -1,0 +1,93 @@
+diff --git a/ref/soft/r_glblit.c b/ref/soft/r_glblit.c
+--- a/ref/soft/r_glblit.c	2026-12-14 16:08:11.489560954 +0100
++++ b/ref/soft/r_glblit.c	2026-12-14 16:08:11.500582336 +0100
+@@ -337,6 +337,17 @@
+ 	return i;
+ }
+ 
++#ifdef SEPARATE_BLIT
++// Two 256-entry tables, for the major and the minor byte of a pixel, instead
++// of one 65536-entry table each for 16 and 32 bits (384 KB). They give
++// RGB565 only: SEPARATE_BLIT is for 16-bit screens.
++#define SCREEN16( p ) ( vid.screen_major[( p ) >> 8] | vid.screen_minor[( p ) & 0xFF] )
++#define SCREEN32( p ) SCREEN16( p )
++#else
++#define SCREEN16( p ) vid.screen[p]
++#define SCREEN32( p ) vid.screen32[p]
++#endif
++
+ static void R_BuildScreenMap( void )
+ {
+ 	uint rshift = FIRST_BIT( swblit.rmask ), gshift = FIRST_BIT( swblit.gmask ), bshift = FIRST_BIT( swblit.bmask );
+@@ -610,7 +621,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen[vid.buffer[start + u]];
++					unsigned int s = SCREEN16( vid.buffer[start + u] );
+ 					pbuf[d] = s;
+ 					d += swblit.stride;
+ 				}
+@@ -627,7 +638,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen32[vid.buffer[start + u]];
++					unsigned int s = SCREEN32( vid.buffer[start + u] );
+ 					pbuf[d] = s;
+ 					d += swblit.stride;
+ 				}
+@@ -643,7 +654,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen32[vid.buffer[start + u]];
++					unsigned int s = SCREEN32( vid.buffer[start + u] );
+ 					pbuf[( d ) * 3] = s;
+ 					s = s >> 8;
+ 					pbuf[( d ) * 3 + 1] = s;
+@@ -666,7 +677,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen[vid.buffer[start + u]];
++					unsigned int s = SCREEN16( vid.buffer[start + u] );
+ 					pbuf[dstart + u] = s;
+ 				}
+ 			}
+@@ -682,7 +693,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen32[vid.buffer[start + u]];
++					unsigned int s = SCREEN32( vid.buffer[start + u] );
+ 					pbuf[dstart + u] = s;
+ 				}
+ 			}
+@@ -697,7 +708,7 @@
+ 
+ 				for( int u = 0; u < vid.width; u++ )
+ 				{
+-					unsigned int s = vid.screen32[vid.buffer[start + u]];
++					unsigned int s = SCREEN32( vid.buffer[start + u] );
+ 					pbuf[( dstart + u ) * 3] = s;
+ 					s = s >> 8;
+ 					pbuf[( dstart + u ) * 3 + 1] = s;
+@@ -719,7 +730,7 @@
+ 	{
+ 	case 2:
+ 	{
+-		pixel_t color = vid.screen[vid.buffer[start + u]];
++		pixel_t color = SCREEN16( vid.buffer[start + u] );
+ 		uint8_t c[3];
+ 		c[0] = (((( color >> 11 ) & 0x1F ) * 527 ) + 23 ) >> 6;
+ 		c[1] = (((( color >> 5 ) & 0x3F ) * 259 ) + 33 ) >> 6;
+@@ -731,7 +742,7 @@
+ 	case 3:
+ 	case 4:
+ 	default:
+-		s = vid.screen32[vid.buffer[start + u]];
++		s = SCREEN32( vid.buffer[start + u] );
+ 		break;
+ 	}
+ 	return s | 0xFF000000;

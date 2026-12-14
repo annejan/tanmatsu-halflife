@@ -1,0 +1,43 @@
+diff --git a/ref/soft/r_surf.c b/ref/soft/r_surf.c
+--- a/ref/soft/r_surf.c	2026-12-14 16:08:50.431761511 +0100
++++ b/ref/soft/r_surf.c	2026-12-14 16:08:50.444685657 +0100
+@@ -775,11 +775,18 @@
+ 	}
+ 	else
+ 	{
++#ifdef XASH_SOFT_SURFCACHE_SIZE
++		// A fixed size for a small heap: the cache is made before the
++		// command line's cvars are set, so sw_surfcacheoverride comes late.
++		size = XASH_SOFT_SURFCACHE_SIZE;
++		(void)pix;
++#else
+ 		size = SURFCACHE_SIZE_AT_320X240 * 2;
+ 
+ 		pix = vid.width * vid.height * 2;
+ 		if( pix > 64000 )
+ 			size += ( pix - 64000 ) * 3;
++#endif
+ 	}
+ 
+ 	// round up to page size
+diff --git a/filesystem/gameinfo.c b/filesystem/gameinfo.c
+--- a/filesystem/gameinfo.c	2026-12-14 16:08:50.432645507 +0100
++++ b/filesystem/gameinfo.c	2026-12-14 16:08:50.445530098 +0100
+@@ -211,9 +211,15 @@
+ 	}
+ 
+ 	GameInfo->max_edicts     = DEFAULT_MAX_EDICTS; // default value if not specified
+-	GameInfo->max_tents      = 500;
++#ifndef DEFAULT_MAX_TENTS
++#define DEFAULT_MAX_TENTS 500
++#endif
++#ifndef DEFAULT_MAX_PARTICLES
++#define DEFAULT_MAX_PARTICLES 4096
++#endif
++	GameInfo->max_tents      = DEFAULT_MAX_TENTS;
+ 	GameInfo->max_beams      = 128;
+-	GameInfo->max_particles  = 4096;
++	GameInfo->max_particles  = DEFAULT_MAX_PARTICLES;
+ 	GameInfo->version        = 1.0f;
+ 
+ 	GameInfo->quicksave_aged_count = SAVE_AGED_COUNT;
