@@ -1,0 +1,13 @@
+diff --git a/filesystem/io.c b/filesystem/io.c
+--- a/filesystem/io.c	2026-12-14 17:15:30.121304114 +0100
++++ b/filesystem/io.c	2026-12-14 17:15:30.132502619 +0100
+@@ -37,7 +37,9 @@
+ #include "filesystem_internal.h"
+ #include "common/com_strings.h"
+ 
++#ifndef FILE_COPY_SIZE
+ #define FILE_COPY_SIZE		(1024 * 1024)
++#endif
+ 
+ static void FS_Purge( file_t *file )
+ {

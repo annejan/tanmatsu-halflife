@@ -86,6 +86,9 @@ set(xash_defines
     # After each level start the engine log lists every pool and each block
     # of 128 KB or more (patch 0019).
     XASH_MEMLIST_ON_CONNECT=128
+    # A save copies each level's state file into the save through this
+    # buffer; 1 MB (upstream) did not fit in c1a0 (build 15, patch 0020).
+    "FILE_COPY_SIZE=(64*1024)"
     DEFAULT_MAX_TENTS=300                   # was 500, x1724 bytes (patch 0015)
     DEFAULT_MAX_PARTICLES=2048              # was 4096, x56 bytes (patch 0015)
     # Heaps by lifetime (patch 0012, port/hl_arenas.c): a level heap for

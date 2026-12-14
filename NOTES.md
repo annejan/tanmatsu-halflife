@@ -516,6 +516,26 @@ change (old level's models stay until the new level is loaded). Patch
   limit there). No MAX_TEXTURES overflow at c2a5 now.
 - `HISTORY_MAX=16` was already set (cl_entity_t 1656 bytes, not 3000).
 
+### Builds 14 and 15 on the badge (2026-12-14)
+
+- Build 14 (faster reads): level loads 3 times faster. c0a0b: level loaded
+  at 6.68 s, client connected at 16.04 s (build 12: 23.09 s, 35.87 s);
+  reads at about 2.2 MB/s. Ran out at c0a0c: `_Mem_Alloc: out of memory
+  (alloc size 797.42 Kb at .../snd_wav.c:324)`: a WAV took its size three
+  times (file buffer, loader copy, SoundPack copy), two at once.
+- Build 15 (patch 0018, WAV kept in its file buffer; patch 0019, memlist
+  after each connect): the whole tram ride, c0a0 to c1a0, no out of memory.
+  Level loaded at 5.2 to 7.2 s, client connected at 7.1 to 16.3 s, 8 to 23
+  fps. The human: "sounding great so far". Saving from the menu in c1a0
+  stopped the engine: `_Mem_Alloc: out of memory (alloc size 1,024 Kb at
+  filesystem/io.c:1100)`, FS_FileCopy's buffer.
+- memlist in c1a0: 141 pools, 17.35 MB. ref_soft zone 8.0 MB (textures as
+  16-bit pixels, plus the 1 MB surface cache), maps/c1a0.bsp 2.5 MB, Client
+  Edicts Zone 1.5 MB, FileSystem Files 0.9 MB, Server Edicts 0.8 MB, Client
+  Static Pool 0.8 MB, model pools 4.2 MB in all (with the map).
+- Build 16 (patch 0020): FILE_COPY_SIZE 64 KB (FS_FileCopy copies in
+  chunks). Not yet on the badge.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
