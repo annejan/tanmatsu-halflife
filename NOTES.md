@@ -443,6 +443,20 @@ change (old level's models stay until the new level is loaded). Patch
   `GL_AllocTexture: MAX_TEXTURES limit exceeds` at c2a5 after c0a0 to
   c2a1. A texture leak across level changes: to look at.
 
+### Build 10 on the badge (2026-12-14): the whole tram ride
+
+- c0a0 -> c0a0a -> c0a0b -> c0a0c -> c0a0d -> c0a0e -> c1a0: the human
+  rode the whole intro. Loads 16.3 to 18.4 s each, then 30 to 40 s at 0 fps
+  before the first frame (client precache).
+- Frame rate while playing (5 s heartbeat averages): c0a0 6 to 16, c0a0a
+  11 to 20, c0a0b 8 to 22, c0a0c 8 to 15 (mostly 8 to 9); median 13.
+- The level heap held about 4.4 to 4.9 MB at each level's start; the main
+  heap fell to 101 KB free once in c0a0c (largest block 49 KB), and the
+  main heap's overflow went to the level heap (its free bytes dropped
+  during play and came back).
+- With -dev 2 three developer lines covered the top of the picture
+  (human). Build 11: -dev 1 and +con_notifytime 0.
+
 ## Lessons for the skill
 
 - The AppFS app limit is 50 64K pages (3200K), not the 2048K of the
