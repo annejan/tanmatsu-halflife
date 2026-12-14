@@ -1,0 +1,49 @@
+diff --git a/engine/common/lib_common.c b/engine/common/lib_common.c
+--- a/engine/common/lib_common.c	2026-12-14 20:28:35.021335195 +0100
++++ b/engine/common/lib_common.c	2026-12-14 20:28:35.032766014 +0100
+@@ -38,8 +38,21 @@
+ 	Q_strncat( s_szLastError, error, sizeof( s_szLastError ) );
+ }
+ 
++#if XASH_GAME_OVERLAY
++// The function a save file names (see COM_NameForFunction in
++// platform/misc/lib_static.c). True when the platform knows the kind of
++// name: *function is then the function, or NULL when the save's name is not
++// one of this build's (an offset from a build with the code elsewhere).
++qboolean Sys_OverlayFunctionFromName( const char *name, void **function );
++#endif
++
+ void *COM_FunctionFromName_SR( void *hInstance, const char *pName )
+ {
++#if XASH_GAME_OVERLAY
++	void *function;
++	if( Sys_OverlayFunctionFromName( pName, &function ))
++		return function;
++#endif
+ #ifdef XASH_ALLOW_SAVERESTORE_OFFSETS
+ 	if( !memcmp( pName, "ofs:", 4 ))
+ 		return (byte*)svgame.dllFuncs.pfnGameInit + Q_atoi( pName + 4 );
+diff --git a/engine/platform/misc/lib_static.c b/engine/platform/misc/lib_static.c
+--- a/engine/platform/misc/lib_static.c	2026-12-14 20:28:35.018650248 +0100
++++ b/engine/platform/misc/lib_static.c	2026-12-14 20:28:35.031796297 +0100
+@@ -76,8 +76,20 @@
+ }
+ 
+ 
++#if XASH_GAME_OVERLAY
++// The name a save file keeps for a function of the game code: one that
++// does not change when the code moves, unlike an offset (the platform's
++// overlay loader keeps the table; NULL for a function it does not know).
++const char *Sys_OverlayNameForFunction( void *function );
++#endif
++
+ const char *COM_NameForFunction( void *hInstance, void *function )
+ {
++#if XASH_GAME_OVERLAY
++	const char *name = Sys_OverlayNameForFunction( function );
++	if( name )
++		return name;
++#endif
+ #ifdef XASH_ALLOW_SAVERESTORE_OFFSETS
+ 	return COM_OffsetNameForFunction( function );
+ #else

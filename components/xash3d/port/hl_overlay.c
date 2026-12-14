@@ -9,6 +9,7 @@
 // own symbols, so loading it is a copy, a cache sync and its constructors.
 // After tanmatsu-scummvm's port/tanmatsu_plugins.cpp.
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,7 @@
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_cache.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "hl_overlay_head.h"
 #include "hl_port.h"
@@ -29,6 +31,82 @@ EXT_RAM_BSS_ATTR __attribute__((aligned(128))) uint8_t hl_overlay_area[HL_OVERLA
 
 static const hl_overlay_head_t* loaded;
 static bool                     tried;
+
+// The functions a save file can name, after the image in the file
+// (overlay/link_overlay.py): "HFNT", a count, then (address, FNV-1a of the
+// mangled name) pairs sorted by address. A save keeps "hl:<hash>", so it
+// still loads after the code has moved (patch 0029).
+#define TABLE_MAGIC 0x544E4648u
+typedef struct {
+    uint32_t address, hash;
+} save_name_t;
+static save_name_t* save_names;
+static uint32_t     save_name_count;
+
+static void load_save_names(FILE* f, const char* path) {
+    uint32_t head[2];
+    if (fread(head, sizeof(head), 1, f) != 1 || head[0] != TABLE_MAGIC || head[1] == 0 || head[1] > 65536) {
+        ESP_LOGW(TAG, "%s: no table of function names: saves name functions by offset", path);
+        return;
+    }
+    save_name_t* table = heap_caps_malloc(head[1] * sizeof(save_name_t), MALLOC_CAP_SPIRAM);
+    if (table == NULL || fread(table, sizeof(save_name_t), head[1], f) != head[1]) {
+        ESP_LOGE(TAG, "%s: table of function names unreadable", path);
+        heap_caps_free(table);
+        return;
+    }
+    save_names      = table;
+    save_name_count = head[1];
+}
+
+const char* Sys_OverlayNameForFunction(void* function) {
+    const uint32_t address = (uint32_t)function;
+    uint32_t       lo = 0, hi = save_name_count;
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2;
+        if (save_names[mid].address < address) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo == save_name_count || save_names[lo].address != address) {
+        return NULL;
+    }
+    static char name[16];
+    snprintf(name, sizeof(name), "hl:%08" PRIx32, save_names[lo].hash);
+    return name;
+}
+
+// int, as qboolean (common/xash3d_types.h)
+int Sys_OverlayFunctionFromName(const char* name, void** function) {
+    *function = NULL;
+    if (save_names == NULL) {
+        return false;
+    }
+    if (strncmp(name, "hl:", 3) == 0) {
+        const uint32_t hash = (uint32_t)strtoul(name + 3, NULL, 16);
+        for (uint32_t i = 0; i < save_name_count; i++) {
+            if (save_names[i].hash == hash) {
+                *function = (void*)save_names[i].address;
+                return true;
+            }
+        }
+        ESP_LOGW(TAG, "save names a function this game code does not have: %s", name);
+        return true;
+    }
+    if (strncmp(name, "ofs:", 4) == 0) {
+        // An offset from the build that wrote the save: with other code it
+        // lands anywhere, often in the middle of a function.
+        static bool told;
+        if (!told) {
+            told = true;
+            ESP_LOGW(TAG, "this save is from an older build: its entities lose their functions (%s)", name);
+        }
+        return true;
+    }
+    return false;
+}
 
 static void app_sha(char out[65]) {
     const uint8_t* sha = esp_app_get_description()->app_elf_sha256;
@@ -67,6 +145,8 @@ static bool load_file(const char* path) {
         ok = fread(hl_overlay_area + sizeof(head), 1, file_size - sizeof(head), f) == file_size - sizeof(head);
         if (!ok) {
             ESP_LOGE(TAG, "%s: shorter than its head says (%u bytes)", path, (unsigned)file_size);
+        } else {
+            load_save_names(f, path);
         }
     }
     fclose(f);

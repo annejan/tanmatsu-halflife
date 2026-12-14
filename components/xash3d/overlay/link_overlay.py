@@ -15,6 +15,8 @@ After tanmatsu-scummvm's link_plugin.py.
 """
 import argparse
 import hashlib
+import re
+import struct
 import subprocess
 import sys
 
@@ -32,6 +34,46 @@ def app_symbols(nm, app):
         elif len(f) == 3:
             symbols[f[2]] = (int(f[0], 16), 0)
     return symbols
+
+
+# The functions a save file can name (think, touch, use and blocked
+# callbacks, and m_pfnCallWhenMoveDone): member functions with one of these
+# signatures. A save keeps "hl:<FNV-1a of the mangled name>", which stays
+# the same when the code moves (port/hl_overlay.c; patch 0029).
+CALLBACK = re.compile(r"^_ZN\d.*E(v|P11CBaseEntity|P11CBaseEntityS[01]_8USE_TYPEf)$")
+SECTION = re.compile(r"^ \.text\.(\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S+)$", re.M)
+TABLE_MAGIC = 0x544E4648  # "HFNT"
+
+
+def fnv1a(name):
+    h = 0x811C9DC5
+    for b in name.encode():
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def function_table(map_path, area, size):
+    """The server's callback functions from the link map: [(address, hash)],
+    sorted by address. Only server.o: the client's weapon prediction has
+    copies of some of the same classes."""
+    text = open(map_path).read()
+    text = text[text.index("Linker script and memory map"):]
+    # A long section name puts its address on the next line: join them.
+    text = re.sub(r"^( \.text\.\S+)\n\s+", r"\1 ", text, flags=re.M)
+    by_name = {}
+    for name, addr, length, obj in SECTION.findall(text):
+        addr = int(addr, 16)
+        if not obj.endswith("/server.o") or not int(length, 16) or not area <= addr < area + size:
+            continue
+        if CALLBACK.match(name):
+            by_name[name] = addr
+    by_hash = {}
+    for name, addr in by_name.items():
+        h = fnv1a(name)
+        if h in by_hash:
+            sys.exit(f"link_overlay: {name} and {by_hash[h][0]} have the same hash {h:08x}")
+        by_hash[h] = (name, addr)
+    return sorted((addr, h) for h, (name, addr) in by_hash.items())
 
 
 def main():
@@ -80,9 +122,17 @@ def main():
     if len(image) > file_end:
         sys.exit(f"link_overlay: {len(image)} bytes, more than __overlay_file_end ({file_end})")
     image += bytes(file_end - len(image))
+    # After the image, outside the overlay area: the table of the functions
+    # a save file can name. The loader reads it into a heap block.
+    table = function_table(a.out + ".map", area, size)
+    if len(table) < 100:
+        sys.exit(f"link_overlay: only {len(table)} callback functions in the map")
+    image += struct.pack("<II", TABLE_MAGIC, len(table))
+    for addr, h in table:
+        image += struct.pack("<II", addr, h)
     open(a.out, "wb").write(image)
     end = symbols["__overlay_end"] - area
-    print(f"overlay {a.name}: {len(image)} bytes, {end} in memory, area {size}")
+    print(f"overlay {a.name}: {len(image)} bytes, {end} in memory, area {size}, {len(table)} save names")
 
 
 if __name__ == "__main__":
