@@ -1,0 +1,18 @@
+diff --git a/engine/common/model.c b/engine/common/model.c
+index 59a1c98..96ea32a 100644
+--- a/engine/common/model.c
++++ b/engine/common/model.c
+@@ -481,6 +481,13 @@ static void Mod_PurgeStudioCache( void )
+ 			mod_known[i].needload = NL_FREE_UNUSED;
+ 	}
+ 
++#if XASH_LOW_MEMORY >= 2
++	// Free the previous level's models now, not after the new level has
++	// loaded its own: the two sets together do not fit in a small heap.
++	// Models both levels use are loaded again.
++	Mod_FreeUnused();
++#endif
++
+ 	Mem_EmptyPool( com_studiocache );
+ 	Mod_ClearStudioCache();
+ }

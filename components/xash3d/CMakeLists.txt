@@ -53,7 +53,8 @@ set(xash_defines
     XASH_MEXTRASURF_SLIM=1
     DEFAULT_MAX_EDICTS=900
     MAX_SFX=2048
-    "XASH_SOUND_CACHE_LIMIT=(1536*1024)"
+    # 1 MB: build 7 ran out of memory at the first level change (c0a0a)
+    "XASH_SOUND_CACHE_LIMIT=(1024*1024)"
     XASH_MINIZ=1
     MINIZ_NO_ARCHIVE_APIS
     "ALLOCA_H=<alloca.h>"

@@ -382,6 +382,33 @@ Sizes: `application.bin` 2,976,080 bytes (46 of 50 AppFS pages).
 `.flash.text` 2,266,992, `.flash.rodata` 556,568, `.ext_ram.bss`
 6,114,328 (5.83 MiB), `.dram0.bss` 20,824.
 
+### Builds 2 to 7 (2026-12-14): first boots
+
+Each start found the next problem; all on the badge, the human at it from
+build 5:
+
+- 1: `FS_LoadProgs: can't find CreateInterface` (export list).
+- 2: `Changing directory to /sd/halflife failed: Function not implemented`
+  (no current directory in ESP-IDF: `port/hl_cwd.c`).
+- 3: engine up (pak, 10 WADs, server, ref_soft, menu), but the menu art
+  (`extras.pk3`, Xash3D's own) was missing; 250 ms per failed lookup; no
+  frame for 30 s and the stall detector restarted the badge.
+- 4: crash in `memcpy` under `mz_inflate`: the ROM's miniz (see Lessons).
+- 5: menu at 28 to 45 fps; Training loaded, then a null pointer in
+  `VGui_Startup` (client export list missed `InitVGUISupportAPI`).
+- 6: t0a0 "level loaded at 17.63 sec", 19.47 MB allocated; stack
+  protection fault in `R_EdgeDrawing` on the first frame (stack 256K).
+- 7 (stack 512K): the c0a0 tram intro plays, 6 to 17 fps. At the first
+  level change: `_Mem_Alloc: out of memory (alloc size 324.16 Kb at
+  mod_bmodel.c:3339)`. PSRAM free: 25.86 MB at start, 19.3 to 21 MB in
+  the menu, 4.5 to 7 MB in c0a0.
+
+The badge's use in c0a0 matches the host's live heap (20.2 MiB) within
+1 MB. Host, c0a0 -> c0a0a: live 20.2 MiB, peak 22.53 MiB during the
+change (old level's models stay until the new level is loaded). Patch
+0010 frees them first: peak 21.71 MiB, same warnings. Sound cache 1.5 ->
+1.0 MB. Build 8 has both.
+
 ## Lessons for the skill
 
 - The AppFS app limit is 50 64K pages (3200K), not the 2048K of the
