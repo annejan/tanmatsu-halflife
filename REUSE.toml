@@ -25,10 +25,11 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# The export lists and the source list are made from the engine's own build
-# (tools/gen-exports.sh, tools/gen-sources.py).
+# The export lists and the source lists are made from the engine's own build
+# and the game branches (tools/gen-exports.sh, tools/gen-sources.py,
+# tools/gen-game-lists.py).
 [[annotations]]
-path = ["components/xash3d/exports/**", "components/xash3d/sources.cmake"]
+path = ["components/xash3d/exports/**", "components/xash3d/sources.cmake", "components/xash3d/games/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2015-2026 Xash3D FWGS contributors", "2026 Anne Jan Brouwer"]
 SPDX-License-Identifier = "GPL-3.0-or-later"

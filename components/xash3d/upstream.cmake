@@ -6,7 +6,9 @@
 # submodules themselves stay unmodified. The copy is made again when a patch
 # or a submodule commit changes (the stamp).
 #
-# Sets XASH_PATCHED, HLSDK_PATCHED, XASH_COMMIT, XASH_COMMIT_DATE and HLSDK_COMMIT.
+# Sets XASH_PATCHED, HLSDK_PATCHED, XASH_COMMIT, XASH_COMMIT_DATE and HLSDK_COMMIT,
+# and for each game branch of hlsdk-portable (HL_GAMES: gearbox from the
+# opfor branch, bshift from bshift) HLSDK_<GAME>_PATCHED and HLSDK_<GAME>_COMMIT.
 
 set(_up_xash ${CMAKE_CURRENT_LIST_DIR}/xash3d-fwgs)
 set(_up_hlsdk ${CMAKE_CURRENT_LIST_DIR}/hlsdk-portable)
@@ -76,6 +78,20 @@ _up_prepare(${_up_xash} ${XASH_PATCHED} ${_up_patches}/xash3d-fwgs
     3rdparty/library_suffix 3rdparty/mainui 3rdparty/MultiEmulator 3rdparty/miniz 3rdparty/bzip2)
 _up_prepare(${_up_hlsdk} ${HLSDK_PATCHED} ${_up_patches}/hlsdk-portable
     cl_dll dlls common engine pm_shared game_shared public utils/vgui/include freevgui)
+
+# The other games: the same patches on their branches of hlsdk-portable.
+set(HL_GAMES gearbox bshift)
+set(_up_branch_gearbox opfor)
+set(_up_branch_bshift bshift)
+foreach(game ${HL_GAMES})
+    string(TOUPPER ${game} up)
+    set(src ${CMAKE_CURRENT_LIST_DIR}/hlsdk-${_up_branch_${game}})
+    set(HLSDK_${up}_PATCHED ${CMAKE_BINARY_DIR}/upstream/hlsdk-${game})
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${src} log -1 --format=%h
+        OUTPUT_VARIABLE HLSDK_${up}_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE)
+    _up_prepare(${src} ${HLSDK_${up}_PATCHED} ${_up_patches}/hlsdk-portable
+        cl_dll dlls common engine pm_shared game_shared public utils/vgui/include freevgui)
+endforeach()
 
 # bzip2's version header (3rdparty/bzip2/wscript)
 set(BZ_VERSION 1.1.0-fwgs)

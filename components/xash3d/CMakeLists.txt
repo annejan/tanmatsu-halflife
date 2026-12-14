@@ -37,9 +37,10 @@ set(H ${HLSDK_PATCHED})
 # OFF links it into the app, as builds 1 to 11 did; such an app is for your
 # own badge only.
 option(HL_GAME_OVERLAY "Game code from the SD card (<game>.ovl), not in the app" ON)
-# The PSRAM area that holds one game's server and client (valve.ovl:
-# 1,234,400 bytes with .bss).
-set(HL_OVERLAY_AREA_KB 1280 CACHE STRING "Size of the PSRAM area for the game code overlay")
+# The PSRAM area that holds one game's server and client, with .bss:
+# gearbox.ovl 1,524,000 bytes, valve.ovl and bshift.ovl about 1,235,000.
+# What a game leaves free goes to the PSRAM heap (port/hl_overlay.c).
+set(HL_OVERLAY_AREA_KB 1536 CACHE STRING "Size of the PSRAM area for the game code overlay" FORCE)
 if(HL_GAME_OVERLAY)
     set(hl_game_overlay 1)
 else()
@@ -225,9 +226,13 @@ set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIO
 # ---- The static libraries ----
 
 set(static_libs "")
-set(overlay_objects "")
+# OVERLAY <game>: into that game's overlay, not the app. TABLE: the name the
+# engine asks for ("server" for server_gearbox), by default the library's.
 function(xash_static_lib name)
-    cmake_parse_arguments(A "OVERLAY" "EXPORTS" "SRCS;C_OPTIONS;CXX_OPTIONS;DEFINES;INCLUDES" ${ARGN})
+    cmake_parse_arguments(A "" "EXPORTS;TABLE;OVERLAY" "SRCS;C_OPTIONS;CXX_OPTIONS;DEFINES;INCLUDES" ${ARGN})
+    if(NOT A_TABLE)
+        set(A_TABLE ${name})
+    endif()
     # The table the engine looks the library's functions up in, as waf's
     # xshlib.py writes it (link_helper.c).
     file(STRINGS ${A_EXPORTS} exports)
@@ -239,7 +244,7 @@ function(xash_static_lib name)
     endforeach()
     set(helper_c ${CMAKE_CURRENT_BINARY_DIR}/generated/lib_${name}_exports.c)
     file(CONFIGURE OUTPUT ${helper_c} CONTENT
-        "${helper}struct { const char *name; void *func; } lib_${name}_exports[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)
+        "${helper}struct { const char *name; void *func; } lib_${A_TABLE}_exports[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)
 
     add_library(xl_${name} STATIC EXCLUDE_FROM_ALL ${A_SRCS} ${helper_c})
     target_compile_definitions(xl_${name} PRIVATE ${A_DEFINES})
@@ -258,14 +263,14 @@ function(xash_static_lib name)
         # link would keep one library's copy of, say, Vector::Length() and
         # drop the other's, whose callers point at a symbol that -G made
         # local: "defined in discarded section".
-        COMMAND ${tool_dir}/riscv32-esp-elf-objcopy -G lib_${name}_exports -R .group ${merged} ${object}
+        COMMAND ${tool_dir}/riscv32-esp-elf-objcopy -G lib_${A_TABLE}_exports -R .group ${merged} ${object}
         DEPENDS xl_${name}
         COMMENT "Linking the static library ${name}"
         VERBATIM)
     set_source_files_properties(${object} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
     if(A_OVERLAY AND HL_GAME_OVERLAY)
         # Into the game overlay, not the app (see the end of this file)
-        set(overlay_objects ${overlay_objects} ${object} PARENT_SCOPE)
+        set(overlay_objects_${A_OVERLAY} ${overlay_objects_${A_OVERLAY}} ${object} PARENT_SCOPE)
         add_custom_target(xl_${name}_object DEPENDS ${object})
         return()
     endif()
@@ -303,30 +308,64 @@ xash_static_lib(menu
     INCLUDES ${M} ${M}/miniutl ${M}/font ${M}/controls ${M}/menus ${M}/model
              ${M}/sdk_includes/common ${M}/sdk_includes/engine ${M}/sdk_includes/public ${M}/sdk_includes/pm_shared)
 
-set(hlsdk_includes ${H}/dlls ${H}/common ${H}/engine ${H}/pm_shared ${H}/game_shared ${H}/public)
+# The game code of each game (hlsdk-portable and its game branches,
+# upstream.cmake): a server and a client, into <game>.ovl. Without the
+# overlay only Half-Life itself, linked into the app.
 # The game code's double maths in float (port/hl_float_math.h).
 set(hlsdk_float_math -include ${CMAKE_CURRENT_LIST_DIR}/port/hl_float_math.h)
-list(TRANSFORM HLSDK_SERVER_SRCS PREPEND ${H}/)
-xash_static_lib(server OVERLAY
-    SRCS ${HLSDK_SERVER_SRCS}
-    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/server.txt
-    C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
-    CXX_OPTIONS ${upstream_cxx_opts} -Os ${hlsdk_float_math}
-    DEFINES ${hlsdk_defines}
-    INCLUDES ${hlsdk_includes})
-
 # The client's VGUI (freevgui) uses dynamic_cast: RTTI for the client only
 # (and CONFIG_COMPILER_CXX_RTTI, for the libstdc++ that has it).
 set(client_cxx_opts ${upstream_cxx_opts})
 list(REMOVE_ITEM client_cxx_opts -fno-rtti)
-list(TRANSFORM HLSDK_CLIENT_SRCS PREPEND ${H}/)
-xash_static_lib(client OVERLAY
-    SRCS ${HLSDK_CLIENT_SRCS}
-    EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/client.txt
-    C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
-    CXX_OPTIONS ${client_cxx_opts} -frtti -Os ${hlsdk_float_math}
-    DEFINES ${hlsdk_defines} CLIENT_DLL INTERNAL_VGUI_SUPPORT
-    INCLUDES ${H}/cl_dll ${hlsdk_includes} ${H}/utils/vgui/include ${H}/freevgui)
+set(HLSDK_VALVE_PATCHED ${H})
+set(HLSDK_VALVE_COMMIT ${HLSDK_COMMIT})
+set(HLSDK_VALVE_SERVER_SRCS ${HLSDK_SERVER_SRCS})
+set(HLSDK_VALVE_CLIENT_SRCS ${HLSDK_CLIENT_SRCS})
+set(hl_overlay_games valve)
+set(exports_valve "")
+if(HL_GAME_OVERLAY)
+    foreach(game ${HL_GAMES})
+        include(${CMAKE_CURRENT_LIST_DIR}/games/${game}.cmake)
+        list(APPEND hl_overlay_games ${game})
+        set(exports_${game} -${game})
+    endforeach()
+endif()
+foreach(game ${hl_overlay_games})
+    string(TOUPPER ${game} up)
+    set(G ${HLSDK_${up}_PATCHED})
+    if(game STREQUAL "valve")
+        set(suffix "")
+    else()
+        set(suffix _${game})
+    endif()
+    if(HL_GAME_OVERLAY)
+        set(overlay OVERLAY ${game})
+    else()
+        set(overlay "")
+    endif()
+    set(hlsdk_includes ${G}/dlls ${G}/common ${G}/engine ${G}/pm_shared ${G}/game_shared ${G}/public)
+    if(game STREQUAL "gearbox")
+        list(APPEND hlsdk_includes ${G}/dlls/gearbox)
+    endif()
+    set(srcs ${HLSDK_${up}_SERVER_SRCS})
+    list(TRANSFORM srcs PREPEND ${G}/)
+    xash_static_lib(server${suffix} ${overlay} TABLE server
+        SRCS ${srcs}
+        EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/server${exports_${game}}.txt
+        C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
+        CXX_OPTIONS ${upstream_cxx_opts} -Os ${hlsdk_float_math}
+        DEFINES ${hlsdk_defines}
+        INCLUDES ${hlsdk_includes})
+    set(srcs ${HLSDK_${up}_CLIENT_SRCS})
+    list(TRANSFORM srcs PREPEND ${G}/)
+    xash_static_lib(client${suffix} ${overlay} TABLE client
+        SRCS ${srcs}
+        EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/client.txt
+        C_OPTIONS ${upstream_c_opts} -Os ${hlsdk_float_math}
+        CXX_OPTIONS ${client_cxx_opts} -frtti -Os ${hlsdk_float_math}
+        DEFINES ${hlsdk_defines} CLIENT_DLL INTERNAL_VGUI_SUPPORT
+        INCLUDES ${G}/cl_dll ${hlsdk_includes} ${G}/utils/vgui/include ${G}/freevgui)
+endforeach()
 
 # The engine's table of the static libraries (waf's xshlib.py,
 # generated_library_tables.h)
@@ -347,9 +386,18 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated_library_ta
 # calls: overlay_externs.rsp lists them for the app's link.
 if(HL_GAME_OVERLAY)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE HL_OVERLAY_AREA_KB=${HL_OVERLAY_AREA_KB})
-    add_library(hl_overlay_head OBJECT EXCLUDE_FROM_ALL overlay/hl_overlay_head.c)
-    target_compile_definitions(hl_overlay_head PRIVATE HLSDK_COMMIT="${HLSDK_COMMIT}")
-    target_include_directories(hl_overlay_head PRIVATE overlay)
+    # One head per game: its name and the commit of its game code.
+    set(overlay_objects "")
+    foreach(game ${hl_overlay_games})
+        string(TOUPPER ${game} up)
+        add_library(hl_overlay_head_${game} OBJECT EXCLUDE_FROM_ALL overlay/hl_overlay_head.c)
+        target_compile_definitions(hl_overlay_head_${game} PRIVATE HLSDK_COMMIT="${HLSDK_${up}_COMMIT}"
+            HLSDK_BRANCH="${game}")
+        target_include_directories(hl_overlay_head_${game} PRIVATE overlay)
+        list(APPEND overlay_objects ${overlay_objects_${game}})
+        set_property(GLOBAL PROPERTY HL_OVERLAY_OBJECTS_${game} ${overlay_objects_${game}})
+    endforeach()
+    set_property(GLOBAL PROPERTY HL_OVERLAY_GAMES ${hl_overlay_games})
 
     idf_build_get_property(python PYTHON)
     get_filename_component(tool_dir ${CMAKE_C_COMPILER} DIRECTORY)
@@ -363,7 +411,6 @@ if(HL_GAME_OVERLAY)
     add_custom_target(hl_overlay_externs DEPENDS ${externs})
 
     # For the main project's CMakeLists.txt
-    set_property(GLOBAL PROPERTY HL_OVERLAY_OBJECTS ${overlay_objects})
     set_property(GLOBAL PROPERTY HL_OVERLAY_EXTERNS ${externs})
     set_property(GLOBAL PROPERTY HL_OVERLAY_DIR ${CMAKE_CURRENT_LIST_DIR}/overlay)
 endif()

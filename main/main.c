@@ -29,6 +29,7 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -154,6 +155,178 @@ static bool have_file(const char* path) {
     return stat(path, &st) == 0;
 }
 
+// ---- Which game ----
+//
+// Half-Life (valve), Opposing Force (gearbox) and Blue Shift (bshift): each
+// needs its data folder on the card and its game code (<game>.ovl, from
+// this build: port/hl_overlay.c looks in the app's folder, then here).
+#define NEXT_GAME_FILE DATA_DIR "/nextgame.txt"  // the engine's "change game"
+#define LAST_GAME_FILE DATA_DIR "/game.txt"      // the last one picked
+#define APP_DIR        SD_ROOT "/apps/com.annejan.halflife"
+
+typedef struct {
+    const char* folder;
+    const char* title;
+} hl_game_t;
+
+static const hl_game_t games[] = {
+    {"valve", "Half-Life"},
+    {"gearbox", "Opposing Force"},
+    {"bshift", "Blue Shift"},
+};
+#define GAME_COUNT (int)(sizeof(games) / sizeof(games[0]))
+
+static bool game_installed(const char* folder) {
+    char path[96];
+    snprintf(path, sizeof(path), DATA_DIR "/%s/pak0.pak", folder);
+    if (!have_file(path)) {
+        return false;
+    }
+    snprintf(path, sizeof(path), APP_DIR "/%s.ovl", folder);
+    if (have_file(path)) {
+        return true;
+    }
+    snprintf(path, sizeof(path), DATA_DIR "/%s.ovl", folder);
+    return have_file(path);
+}
+
+static bool read_word(const char* path, char* out, size_t size) {
+    FILE* f = fopen(path, "r");
+    if (f == NULL) {
+        return false;
+    }
+    const bool ok = fgets(out, (int)size, f) != NULL;
+    fclose(f);
+    out[strcspn(out, " \r\n")] = '\0';
+    return ok && out[0] != '\0';
+}
+
+static void write_word(const char* path, const char* word) {
+    FILE* f = fopen(path, "w");
+    if (f != NULL) {
+        fprintf(f, "%s\n", word);
+        fclose(f);
+    }
+}
+
+static int game_index(const char* folder) {
+    for (int i = 0; i < GAME_COUNT; i++) {
+        if (strcmp(games[i].folder, folder) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void draw_picker(uint16_t* pic, const int* list, int count, int selected) {
+    const int w = 400;
+    memset(pic, 0, (size_t)w * 240 * sizeof(uint16_t));
+    draw_text(pic, w, 10, 10, 0xfc00, "Which game?");
+    for (int i = 0; i < count; i++) {
+        const int y = 40 + i * 20;
+        if (i == selected) {
+            for (int row = y - 4; row < y + 12; row++) {
+                for (int x = 6; x < 250; x++) {
+                    pic[row * w + x] = 0x3186;
+                }
+            }
+            draw_text(pic, w, 10, y, 0xfc00, ">");
+        }
+        draw_text(pic, w, 26, y, 0xffff, games[list[i]].title);
+    }
+    draw_text(pic, w, 10, 220, 0x8410, "Up and down, Enter to start, Esc to go back");
+    tpk_display_present(pic);
+}
+
+// Up to three games on the card: the player picks one. The game the engine
+// asked for (its "change game" menu, which restarts the app) goes first.
+static const char* choose_game(void) {
+    char word[32];
+    if (read_word(NEXT_GAME_FILE, word, sizeof(word))) {
+        remove(NEXT_GAME_FILE);
+        const int i = game_index(word);
+        if (i >= 0 && game_installed(games[i].folder)) {
+            write_word(LAST_GAME_FILE, games[i].folder);
+            return games[i].folder;
+        }
+    }
+    int list[GAME_COUNT];
+    int count = 0;
+    for (int i = 0; i < GAME_COUNT; i++) {
+        if (game_installed(games[i].folder)) {
+            list[count++] = i;
+        }
+    }
+    if (count <= 1) {
+        return "valve";
+    }
+    int selected = 0;
+    if (read_word(LAST_GAME_FILE, word, sizeof(word))) {
+        for (int i = 0; i < count; i++) {
+            if (strcmp(games[list[i]].folder, word) == 0) {
+                selected = i;
+            }
+        }
+    }
+    uint16_t*     pic   = tpk_display_alloc_buffer(400, 240);
+    QueueHandle_t input = NULL;
+    bsp_input_get_queue(&input);
+    if (pic == NULL || input == NULL || tpk_display_init(400, 240) != ESP_OK) {
+        return games[list[selected]].folder;
+    }
+    xQueueReset(input);
+    draw_picker(pic, list, count, selected);
+    bsp_input_event_t event;
+    while (xQueueReceive(input, &event, portMAX_DELAY) == pdTRUE) {
+        if (event.type != INPUT_EVENT_TYPE_NAVIGATION || !event.args_navigation.state) {
+            continue;
+        }
+        switch (event.args_navigation.key) {
+            case BSP_INPUT_NAVIGATION_KEY_UP:
+                selected = (selected + count - 1) % count;
+                break;
+            case BSP_INPUT_NAVIGATION_KEY_DOWN:
+                selected = (selected + 1) % count;
+                break;
+            case BSP_INPUT_NAVIGATION_KEY_RETURN:
+            case BSP_INPUT_NAVIGATION_KEY_START:
+            case BSP_INPUT_NAVIGATION_KEY_SELECT:
+                write_word(LAST_GAME_FILE, games[list[selected]].folder);
+                memset(pic, 0, (size_t)400 * 240 * sizeof(uint16_t));
+                tpk_display_present(pic);
+                return games[list[selected]].folder;
+            case BSP_INPUT_NAVIGATION_KEY_ESC:
+                hl_leave();
+                break;
+            default:
+                continue;
+        }
+        draw_picker(pic, list, count, selected);
+    }
+    return games[list[selected]].folder;
+}
+
+// The engine's "change game" (Sys_NewInstance, through execv in
+// port/hl_libc.c): start this app again with that game. A restart without
+// clearing the launcher's boot selection boots the same app.
+void hl_change_game(const char* game) {
+    ESP_LOGI(TAG, "Change to %s", game);
+    write_word(NEXT_GAME_FILE, game);
+    tpk_crashlog_pause(true);
+    tpk_sdlog_flush();
+    tpk_audio_stop();
+    hl_vid_stop(500);
+    tpk_display_present_wait_ms(500);
+    if (badge_hid_deinit() == ESP_OK) {
+        bsp_power_set_usb_host_boost_enabled(false);
+    }
+    tpk_sdlog_flush();
+    tpk_sdlog_stop();
+    esp_restart();
+}
+
+static const char* game_folder = "valve";
+
 static void engine_task(void* arg) {
     (void)arg;
     // The engine finds its data through XASH3D_BASEDIR
@@ -163,8 +336,10 @@ static void engine_task(void* arg) {
     // -dev 1 keeps the developer messages ("level loaded at") in the log.
     // con_notifytime 0: no console lines over the top of the picture; with
     // -dev 2 the messages ("Firing: (doorbars)") covered it (build 10).
-    static char* argv[] = {"xash3d", "-log", "-dev", "1", "-noip", "-noip6", "+con_notifytime", "0", NULL};
-    const int    rc     = hl_run_engine(8, argv);
+    static char* argv[] = {"xash3d", "-log", "-dev", "1", "-noip", "-noip6", "+con_notifytime", "0", "-game", NULL, NULL};
+    argv[9]             = (char*)game_folder;
+    ESP_LOGI(TAG, "Game: %s", game_folder);
+    const int rc = hl_run_engine(10, argv);
     ESP_LOGI(TAG, "Host_Main returned %d", rc);
     hl_leave();
 }
@@ -286,6 +461,7 @@ void app_main(void) {
         hl_leave();
     }
 
+    game_folder = choose_game();
     tpk_crashlog_watch();
     TaskHandle_t engine = NULL;
     if (xTaskCreatePinnedToCoreWithCaps(engine_task, "hl-engine", ENGINE_STACK, NULL, 5, &engine, 0,

@@ -63,7 +63,7 @@ def function_table(map_path, area, size):
     by_name = {}
     for name, addr, length, obj in SECTION.findall(text):
         addr = int(addr, 16)
-        if not obj.endswith("/server.o") or not int(length, 16) or not area <= addr < area + size:
+        if not re.search(r"/server(_\w+)?\.o$", obj) or not int(length, 16) or not area <= addr < area + size:
             continue
         if CALLBACK.match(name):
             by_name[name] = addr

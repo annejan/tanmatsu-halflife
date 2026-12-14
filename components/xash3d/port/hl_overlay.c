@@ -20,6 +20,7 @@
 #include "esp_attr.h"
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
+#include "esp_heap_caps_init.h"
 #include "esp_log.h"
 #include "hl_overlay_head.h"
 #include "hl_port.h"
@@ -172,6 +173,18 @@ static bool load_file(const char* path) {
         (*ctor)();
     }
     ESP_LOGI(TAG, "%s: game code loaded, %u bytes (%u in memory)", path, (unsigned)file_size, (unsigned)mem_size);
+    // The area fits the biggest game (Opposing Force); the rest of it goes
+    // to the PSRAM heap. One game per run: the engine restarts the app for
+    // another one.
+    const uintptr_t tail = (uintptr_t)hl_overlay_area + sync_size;
+    const uintptr_t end  = (uintptr_t)hl_overlay_area + sizeof(hl_overlay_area);
+    if (end > tail && end - tail >= 16 * 1024) {
+        const uint32_t caps[] = {MALLOC_CAP_SPIRAM | MALLOC_CAP_DEFAULT, 0,
+                                 MALLOC_CAP_8BIT | MALLOC_CAP_32BIT | MALLOC_CAP_SIMD};
+        if (heap_caps_add_region_with_caps(caps, tail, end) == ESP_OK) {
+            ESP_LOGI(TAG, "%u bytes of the overlay area to the heap", (unsigned)(end - tail));
+        }
+    }
     return true;
 }
 

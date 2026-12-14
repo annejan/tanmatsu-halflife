@@ -7,3 +7,11 @@
 [submodule "components/xash3d/hlsdk-portable"]
 	path = components/xash3d/hlsdk-portable
 	url = https://github.com/FWGS/hlsdk-portable.git
+[submodule "components/xash3d/hlsdk-opfor"]
+	path = components/xash3d/hlsdk-opfor
+	url = https://github.com/FWGS/hlsdk-portable.git
+	branch = opfor
+[submodule "components/xash3d/hlsdk-bshift"]
+	path = components/xash3d/hlsdk-bshift
+	url = https://github.com/FWGS/hlsdk-portable.git
+	branch = bshift

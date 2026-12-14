@@ -29,17 +29,17 @@ jobs:
         run: |
           git config --global --add safe.directory '*'
           command -v make >/dev/null || (apt-get update && apt-get install -y make)
-          # The release build, without log or console. The game code,
-          # valve.ovl, belongs to this build of the app: the app refuses an
-          # overlay of another build. Both go into the app repository
+          # The release build, without log or console. The game code of
+          # each game (valve.ovl, gearbox.ovl, bshift.ovl) belongs to this
+          # build of the app: the app refuses an overlay of another build. Both go into the app repository
           # package, with the SDK licence that must travel with the game code.
           make build DEVICE=tanmatsu RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
           mkdir -p package
           cp metadata/metadata.json metadata/icon*.png metadata/LICENSE metadata/LICENSE-HLSDK.txt package/
           cp build/tanmatsu-release/application.bin package/halflife.bin
-          cp build/tanmatsu-release/valve.ovl package/valve.ovl
+          cp build/tanmatsu-release/valve.ovl build/tanmatsu-release/gearbox.ovl build/tanmatsu-release/bshift.ovl package/
           cp package/halflife.bin halflife-tanmatsu.bin
-          cp package/valve.ovl valve.ovl
+          cp package/*.ovl .
           (cd package && python3 -m zipfile -c ../com.annejan.halflife.zip .)
       - uses: actions/upload-artifact@v7
         with:
@@ -47,6 +47,8 @@ jobs:
           path: |
             halflife-tanmatsu.bin
             valve.ovl
+            gearbox.ovl
+            bshift.ovl
             com.annejan.halflife.zip
 
   # A tag like v0.1.0 makes a GitHub release with the app, its game code and
@@ -67,4 +69,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber halflife-tanmatsu.bin valve.ovl com.annejan.halflife.zip
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber halflife-tanmatsu.bin valve.ovl gearbox.ovl bshift.ovl com.annejan.halflife.zip

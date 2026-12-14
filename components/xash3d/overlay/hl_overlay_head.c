@@ -32,4 +32,4 @@ __attribute__((section(".hl_overlay_head"), used)) const hl_overlay_head_t hl_ov
 // The game code's build information (hlsdk-portable's game_shared), which
 // waf writes on a PC.
 const char* g_VCSInfo_Commit = HLSDK_COMMIT;
-const char* g_VCSInfo_Branch = "master";
+const char* g_VCSInfo_Branch = HLSDK_BRANCH;

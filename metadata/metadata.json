@@ -11,7 +11,7 @@
   "author": "Valve - Xash3D FWGS - Tanmatsu port by Anne Jan Brouwer",
   "license_type": "GPL-3.0-or-later AND LicenseRef-HLSDK",
   "license_file": "LICENSE",
-  "description": "Half-Life (1998) on Xash3D FWGS with music and sound. Bring your own data - the valve folder of a Steam install packed into pak0.pak in /halflife/valve on the SD card (tools/make-pak.py). Installs to the SD card.",
+  "description": "Half-Life (1998) with Opposing Force and Blue Shift on Xash3D FWGS. Bring your own data - each game folder of a Steam install packed into pak0.pak under /halflife on the SD card (tools/make-pak.py). Installs to the SD card.",
   "application": [
     {
       "targets": ["tanmatsu"],
@@ -22,6 +22,8 @@
       "external_only": true,
       "assets": [
         { "source_file": "valve.ovl", "target_file": "valve.ovl" },
+        { "source_file": "gearbox.ovl", "target_file": "gearbox.ovl" },
+        { "source_file": "bshift.ovl", "target_file": "bshift.ovl" },
         { "source_file": "LICENSE-HLSDK.txt", "target_file": "LICENSE-HLSDK.txt" }
       ]
     }

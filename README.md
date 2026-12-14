@@ -20,7 +20,8 @@ build is configured. This repository adds the badge's platform layer in
 - The biggest levels of the first chapters (c1a1, c1a2) and c5a1 load.
   Memory is tight: the game uses almost all of the 32 MB PSRAM.
 - Music plays (MP3, through dr_mp3).
-- Opposing Force and Blue Shift do not work yet.
+- Opposing Force and Blue Shift build (`gearbox.ovl`, `bshift.ovl`), but
+  have not been played on the badge yet.
 
 `NOTES.md` has every build, what it changed and what was measured.
 
@@ -29,15 +30,17 @@ build is configured. This repository adds the badge's platform layer in
 The engine is under the GPL version 3 or later. The game code,
 hlsdk-portable, is under Valve's Half-Life 1 SDK licence, which is not
 compatible with the GPL. So the game code is not in the app: it is linked
-into `valve.ovl`, which the app loads from the SD card at start. The SDK
+into one file per game, which the app loads from the SD card at start:
+`valve.ovl` (Half-Life), `gearbox.ovl` (Opposing Force, from the `opfor`
+branch of hlsdk-portable) and `bshift.ovl` (Blue Shift, the `bshift`
+branch). The SDK
 licence allows its distribution free of charge, with its licence text
 (`LICENSES/LicenseRef-HLSDK.txt`).
 
-`valve.ovl` belongs to one build of the app: the app refuses an overlay of
-another build. The app repository package brings both, with the SDK
-licence; they install to `/sd/apps/com.annejan.halflife/`. A build of your
-own: copy its `build/tanmatsu/valve.ovl` to `/halflife/valve.ovl` on the
-card. The app looks in `/sd/apps/com.annejan.halflife/` first.
+An overlay belongs to one build of the app: the app refuses an overlay of
+another build. The app repository package brings the app and all three, with
+the SDK licence; they install to `/sd/apps/com.annejan.halflife/`. A build
+of your own: copy its `build/tanmatsu/*.ovl` to `/halflife/` on the card. The app looks in `/sd/apps/com.annejan.halflife/` first.
 
 ## Game data
 
@@ -57,6 +60,11 @@ tools/make-pak.py ~/.local/share/Steam/steamapps/common/Half-Life/valve /path/to
 ```
 
 One PAK opens much faster on the card's FAT than thousands of small files.
+
+Opposing Force and Blue Shift go next to it, each packed the same way:
+`gearbox/` and `bshift/` in `/halflife`. With more than one game on the
+card, the app asks which one to start; it remembers the last one. The
+engine's own "change game" menu restarts the app with the other game.
 
 ## Keys
 

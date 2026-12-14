@@ -8,12 +8,14 @@
 #include "platform/platform.h"
 
 #include <errno.h>
+#include <string.h>
 #include <pwd.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hl_port.h"
 
 // Host_Autosleep, NET_SendLong
 int nanosleep(const struct timespec* req, struct timespec* rem) {
@@ -50,10 +52,16 @@ struct passwd* getpwuid(uid_t uid) {
     return NULL;
 }
 
-// Sys_NewInstance and Platform_ShellExecute: no other programs to start
+// Sys_NewInstance: the engine's "change game" starts itself again with
+// -game <folder>, after it has shut down. Here the app restarts with that
+// game (main.c). Platform_ShellExecute: no other programs to start.
 int execv(const char* path, char* const argv[]) {
     (void)path;
-    (void)argv;
+    for (int i = 0; argv != NULL && argv[i] != NULL; i++) {
+        if (strcmp(argv[i], "-game") == 0 && argv[i + 1] != NULL) {
+            hl_change_game(argv[i + 1]);
+        }
+    }
     errno = ENOSYS;
     return -1;
 }

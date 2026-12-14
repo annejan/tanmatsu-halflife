@@ -11,8 +11,8 @@ project(application)
 # against its symbols, to build/<device>/valve.ovl. The app keeps what the
 # game code uses (overlay_externs.rsp), so it is linked after the game
 # code is compiled. After tanmatsu-scummvm's plugins.
-get_property(hl_overlay_objects GLOBAL PROPERTY HL_OVERLAY_OBJECTS)
-if(hl_overlay_objects)
+get_property(hl_overlay_games GLOBAL PROPERTY HL_OVERLAY_GAMES)
+if(hl_overlay_games)
     idf_build_get_property(exe EXECUTABLE)
     idf_build_get_property(python PYTHON)
     get_property(externs GLOBAL PROPERTY HL_OVERLAY_EXTERNS)
@@ -21,14 +21,21 @@ if(hl_overlay_objects)
     set_property(TARGET ${exe} APPEND PROPERTY LINK_DEPENDS ${externs})
     target_link_options(${exe} PRIVATE "-Wl,@${externs}")
     get_filename_component(tool_dir ${CMAKE_C_COMPILER} DIRECTORY)
-    set(out ${CMAKE_BINARY_DIR}/valve.ovl)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${python} ${overlay_dir}/link_overlay.py --name valve --app $<TARGET_FILE:${exe}>
-            --head $<TARGET_OBJECTS:hl_overlay_head> --lds ${overlay_dir}/overlay.ld --out ${out}
-            --cc ${CMAKE_C_COMPILER} --nm ${tool_dir}/riscv32-esp-elf-nm
-            --objcopy ${tool_dir}/riscv32-esp-elf-objcopy ${hl_overlay_objects}
-        DEPENDS ${exe} hl_overlay_head ${hl_overlay_objects} ${overlay_dir}/link_overlay.py ${overlay_dir}/overlay.ld
-        COMMENT "Linking the game overlay valve.ovl"
-        VERBATIM)
-    add_custom_target(hl_overlays ALL DEPENDS ${out})
+    set(outs "")
+    # One <game>.ovl per game: valve (Half-Life), gearbox (Opposing Force),
+    # bshift (Blue Shift).
+    foreach(game ${hl_overlay_games})
+        get_property(objects GLOBAL PROPERTY HL_OVERLAY_OBJECTS_${game})
+        set(out ${CMAKE_BINARY_DIR}/${game}.ovl)
+        add_custom_command(OUTPUT ${out}
+            COMMAND ${python} ${overlay_dir}/link_overlay.py --name ${game} --app $<TARGET_FILE:${exe}>
+                --head $<TARGET_OBJECTS:hl_overlay_head_${game}> --lds ${overlay_dir}/overlay.ld --out ${out}
+                --cc ${CMAKE_C_COMPILER} --nm ${tool_dir}/riscv32-esp-elf-nm
+                --objcopy ${tool_dir}/riscv32-esp-elf-objcopy ${objects}
+            DEPENDS ${exe} hl_overlay_head_${game} ${objects} ${overlay_dir}/link_overlay.py ${overlay_dir}/overlay.ld
+            COMMENT "Linking the game overlay ${game}.ovl"
+            VERBATIM)
+        list(APPEND outs ${out})
+    endforeach()
+    add_custom_target(hl_overlays ALL DEPENDS ${outs})
 endif()

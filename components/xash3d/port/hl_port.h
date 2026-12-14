@@ -35,6 +35,8 @@ void hl_input_stop(void);
 // Back to the launcher (main/main.c), from the power button or the engine's
 // quit.
 void hl_leave(void) __attribute__((noreturn));
+// The engine's "change game": restart the app with that game (main.c).
+void hl_change_game(const char* game) __attribute__((noreturn));
 
 // The memory arenas (port/hl_arenas.c, patch 0012), as zone.c numbers them,
 // and their sizes. On the host the level heap peaks at 11.85 MB on the tram
