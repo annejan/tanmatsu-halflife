@@ -58,6 +58,10 @@ set(xash_defines
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
     SAVE_HEAPSIZE=0x100000
+    # Each level's world model and textures in a heap of their own
+    # (patch 0012, port/hl_levelheap.c): after two level changes the main
+    # heap was cut into pieces too small for c0a0c's lighting (build 9).
+    XASH_LEVEL_HEAP=1
     XASH_MINIZ=1
     MINIZ_NO_ARCHIVE_APIS
     "ALLOCA_H=<alloca.h>"
@@ -134,6 +138,7 @@ set(port_srcs
     port/hl_libc.c
     port/hl_net.c
     port/hl_cwd.c
+    port/hl_levelheap.c
 )
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)

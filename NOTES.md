@@ -428,6 +428,21 @@ change (old level's models stay until the new level is loaded). Patch
   6.8 MB holds every texture), and long-lived allocations land in between.
 
 
+### Build 10 (2026-12-14): a heap for each level
+
+- Patch 0012 (engine/common/zone.c): the pools named `^2maps/...` (the
+  world model) and, while `world.loading`, the "ref_soft zone" (the world's
+  textures) allocate from a second heap, `port/hl_levelheap.c`: a 7 MB
+  PSRAM block run by ESP-IDF's `multi_heap`. Each heap falls back to the
+  other when it is full. The heartbeat shows its free bytes and largest
+  block.
+- Host test (a counting stand-in built into libxash.so; c0a0 -> c0a0a ->
+  c0a0b -> c0a0c, map c1a0, map c2a1): the level heap is empty at the
+  start of every world load; peak 6.23 MB (c0a0b), no failed allocation.
+- Unpatched upstream also stops after six maps on the host:
+  `GL_AllocTexture: MAX_TEXTURES limit exceeds` at c2a5 after c0a0 to
+  c2a1. A texture leak across level changes: to look at.
+
 ## Lessons for the skill
 
 - The AppFS app limit is 50 64K pages (3200K), not the 2048K of the

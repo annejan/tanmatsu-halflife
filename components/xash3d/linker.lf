@@ -17,6 +17,7 @@ entries:
         * (hl_extram_bss)
         hl_cwd (default)
         hl_input (default)
+        hl_levelheap (default)
         hl_libc (default)
         hl_net (default)
         hl_sound (default)

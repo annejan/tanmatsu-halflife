@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -31,6 +32,12 @@ void hl_input_stop(void);
 // Back to the launcher (main/main.c), from the power button or the engine's
 // quit.
 void hl_leave(void) __attribute__((noreturn));
+
+// The level heap (port/hl_levelheap.c, patch 0012): its size, and its free
+// bytes and largest free block for the heartbeat (0 before the first level).
+// c0a0b, the largest level measured on the host, holds 6.23 MB in it.
+#define HL_LEVEL_HEAP_SIZE (7 * 1024 * 1024)
+void hl_level_heap_stats(size_t* free_bytes, size_t* largest);
 
 // Called by the engine side once a frame, for the stall detector and the
 // heartbeat (main/main.c).
