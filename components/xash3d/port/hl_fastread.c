@@ -7,8 +7,11 @@
 //   engine's buffer, which is almost never aligned to the cache line. The SD
 //   host can DMA only into an aligned buffer, so the driver then reads one
 //   sector per command through a bounce buffer (port-game skill,
-//   storage-memory.md, "Read speed"). Reads of HL_BOUNCE_MIN bytes or more
-//   into an unaligned buffer go through an aligned buffer of our own.
+//   storage-memory.md, "Read speed"). FATFS copies the bytes up to the next
+//   sector boundary from its own buffer and DMAs the whole sectors after
+//   them straight into the destination: those must start on 128 bytes. A
+//   read of HL_BOUNCE_MIN bytes or more where they would not goes through
+//   a buffer of our own, at an offset that puts them on 128 bytes.
 // - sdmmc_read_sectors(): reads of a few sectors (FS_Read's 2 KB refills,
 //   the FAT's own walks) go through a small read cache of 16 KB lines, after
 //   tanmatsu-xcom components/openxcom/port/sdcache.c (a8f67af), where it
@@ -38,6 +41,7 @@ static const char TAG[] = "halflife";
 #define ALIGN         128          // covers either L2 line size
 #define HL_BOUNCE_MIN 4096         // smaller reads are not worth the copy
 #define BOUNCE_SIZE   (64 * 1024)  // one read() of up to 128 sectors
+#define SECTOR_BYTES  512
 
 static uint8_t*          bounce;
 static SemaphoreHandle_t bounce_lock;
@@ -57,7 +61,7 @@ static bool bounce_ready(void) {
     }
     bounce_tried = true;
     bounce_lock  = xSemaphoreCreateMutex();
-    bounce       = heap_caps_aligned_alloc(ALIGN, BOUNCE_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
+    bounce       = heap_caps_aligned_alloc(ALIGN, BOUNCE_SIZE + ALIGN, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
     if (bounce_lock == NULL || bounce == NULL) {
         ESP_LOGW(TAG, "fast read: no memory, reads go straight to the card");
         heap_caps_free(bounce);
@@ -67,25 +71,34 @@ static bool bounce_ready(void) {
     return true;
 }
 
+// The bytes FATFS copies from its own sector buffer before it DMAs whole
+// sectors: up to the next sector boundary of the file position.
+static size_t head_bytes(int fd) {
+    const off_t pos = lseek(fd, 0, SEEK_CUR);
+    return pos < 0 ? 0 : (size_t)((SECTOR_BYTES - pos % SECTOR_BYTES) % SECTOR_BYTES);
+}
+
 ssize_t __wrap_read(int fd, void* buf, size_t count) {
     const int64_t start = esp_timer_get_time();
     ssize_t       done;
 
-    if (count < HL_BOUNCE_MIN || ((uintptr_t)buf & (ALIGN - 1)) == 0 || !bounce_ready()) {
+    if (count < HL_BOUNCE_MIN || (((uintptr_t)buf + head_bytes(fd)) & (ALIGN - 1)) == 0 || !bounce_ready()) {
         done = __real_read(fd, buf, count);
     } else {
         xSemaphoreTake(bounce_lock, portMAX_DELAY);
         done = 0;
         while ((size_t)done < count) {
+            // the whole sectors of this piece start on 128 bytes in bounce
+            const size_t  pad  = (ALIGN - (head_bytes(fd) & (ALIGN - 1))) & (ALIGN - 1);
             const size_t  want = count - done < BOUNCE_SIZE ? count - done : BOUNCE_SIZE;
-            const ssize_t got  = __real_read(fd, bounce, want);
+            const ssize_t got  = __real_read(fd, bounce + pad, want);
             if (got < 0) {
                 if (done == 0) {
                     done = got;
                 }
                 break;
             }
-            memcpy((uint8_t*)buf + done, bounce, got);
+            memcpy((uint8_t*)buf + done, bounce + pad, got);
             done += got;
             if ((size_t)got < want) {
                 break;  // end of the file
