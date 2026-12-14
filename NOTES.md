@@ -737,6 +737,29 @@ across runs even though the frame time is noisy (monsters move).
   Opposing Force 945 to 1108, Blue Shift 607 to 1017. Slots stay taken
   across level changes: 1265 after all 43 Opposing Force maps. +114 KB PSRAM.
 
+### Builds 41 to 43 (2026-12-15): the blit without a copy, Opposing Force memory
+
+- Build 41 (patch 0033): the blit task converts straight from the engine's
+  frame (`vid.buffer`), not from a staging copy. `R_BeginFrame` waits until
+  the task has read the last frame before the engine draws over it.
+- Build 42: the hot renderer files (`r_scan.c`, `r_polyse.c`, `r_edge.c`
+  and six more) at `-O2`. Frame rate of 41 and 42 not measured yet.
+- Build 42 on the badge, Opposing Force (unattended, nextgame=gearbox): the
+  picker choice and gearbox.ovl work (48,768 bytes of the area back to the
+  heap). of1a1 then stopped: "_Mem_Alloc: out of memory (alloc size
+  602.62 Kb at mod_studio.c:1252)", the copy of a model with its own skins.
+  The level heap had 2 MB free, but its biggest free block was 634 KB and
+  then less; the main heap had 5 MB free in pieces. ref_soft makes each
+  texture's 16-bit pixels in the level heap, makes the 8-bit indexes next
+  to them, then frees the pixels: a hole beside every texture.
+- Tried and dropped: skins that borrow the model's own 8-bit texels (534
+  skins, 5.4 MB on of1a1). `Mod_MaybeTruncateStudioTextureData` cuts the
+  texels off the model after the load (low memory mode): crash in
+  `R_PolysetFillSpans8` on the PC.
+- Build 43 (patch 0034, `XASH_SOFT_PIXEL_POOL`): the 16-bit pixels come
+  from a pool of their own ("ref_soft pixels"), in the main heap. The level
+  heap then holds only what stays. Not on the badge yet.
+
 ## Lessons for the skill
 
 - A game library under a licence that does not go with the GPL can leave
