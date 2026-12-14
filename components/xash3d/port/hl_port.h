@@ -46,7 +46,7 @@ void hl_leave(void) __attribute__((noreturn));
 #define HL_SOUND_HEAP_SIZE (2 * 1024 * 1024)
 // For the heartbeat: free bytes, largest free block and the fewest free
 // bytes since the arena was made (all 0 before its first use).
-void hl_arena_stats(int arena, size_t* free_bytes, size_t* largest, size_t* least_free);
+void hl_arena_stats(int arena, size_t* free_bytes, size_t* least_free);
 
 // Called by the engine side once a frame, for the stall detector and the
 // heartbeat (main/main.c).

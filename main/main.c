@@ -180,19 +180,21 @@ static void heartbeat(void) {
         tpk_display_stats_t shown;
         tpk_display_get_stats(&shown);
         const float secs = (float)(now - last_us) / 1e6f;
-        size_t      level_free, level_largest, level_least, sound_free, sound_largest, sound_least;
-        hl_arena_stats(HL_ARENA_LEVEL, &level_free, &level_largest, &level_least);
-        hl_arena_stats(HL_ARENA_SOUND, &sound_free, &sound_largest, &sound_least);
+        // Only counters that cost nothing. The largest free block walks the
+        // whole heap under its lock, interrupts off: with 20 000 blocks that
+        // made the DPI refresh late, a light-blue flash of the panel (the
+        // fault of tanmatsu-fallout's heartbeat too). The dump of
+        // hl_arenas.c still gives the free blocks when an allocation fails.
+        size_t level_free, level_least, sound_free, sound_least;
+        hl_arena_stats(HL_ARENA_LEVEL, &level_free, &level_least);
+        hl_arena_stats(HL_ARENA_SOUND, &sound_free, &sound_least);
         ESP_LOGI(TAG,
-                 "alive: %.1f frames/s, %.1f shown, %lu replaced; internal %u free (largest %u), PSRAM %u free "
-                 "(largest %u); level heap %u free (largest %u, least %u); sound heap %u free (largest %u, least %u)",
+                 "alive: %.1f frames/s, %.1f shown, %lu replaced; internal %u free, PSRAM %u free; level heap %u "
+                 "free (least %u); sound heap %u free (least %u)",
                  (frames - last_frames) / secs, (shown.presented - last_shown) / secs, (unsigned long)shown.replaced,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)level_free,
-                 (unsigned)level_largest, (unsigned)level_least, (unsigned)sound_free, (unsigned)sound_largest,
-                 (unsigned)sound_least);
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)level_free, (unsigned)level_least,
+                 (unsigned)sound_free, (unsigned)sound_least);
         hl_fastread_stats_t io;
         hl_fastread_stats(&io);
         ESP_LOGI(TAG, "reads: %lu calls (%lu bounced), %lu KB in %lu ms; sector cache %lu hits, %lu misses, %lu large",

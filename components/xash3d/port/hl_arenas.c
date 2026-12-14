@@ -298,16 +298,13 @@ void* Sys_ArenaRealloc(void* ptr, size_t size) {
     return moved;
 }
 
-void hl_arena_stats(int index, size_t* free_bytes, size_t* largest, size_t* least_free) {
+void hl_arena_stats(int index, size_t* free_bytes, size_t* least_free) {
     *free_bytes = 0;
-    *largest    = 0;
     *least_free = 0;
     if (index <= 0 || index >= ARENAS || arenas[index].heap == NULL) {
         return;
     }
-    multi_heap_info_t info;
-    multi_heap_get_info(arenas[index].heap, &info);
-    *free_bytes = info.total_free_bytes;
-    *largest    = info.largest_free_block;
-    *least_free = info.minimum_free_bytes;
+    // Both kept by the heap as it goes: no walk (see main.c, heartbeat).
+    *free_bytes = multi_heap_free_size(arenas[index].heap);
+    *least_free = multi_heap_minimum_free_size(arenas[index].heap);
 }
