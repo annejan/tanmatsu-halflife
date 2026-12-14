@@ -43,9 +43,11 @@ static char const TAG[] = "halflife";
 #define SD_ROOT  "/sd"
 #define DATA_DIR SD_ROOT "/halflife"  // the user sees /halflife on the card
 
-// The engine's stack. Xash3D keeps some big arrays on it (BSP loading, the
-// software renderer's edge lists); 256 KB in PSRAM, as tanmatsu-quake2 does.
-#define ENGINE_STACK (256 * 1024)
+// The engine's stack, in PSRAM. Xash3D keeps big arrays on it: ref_soft's
+// R_EdgeDrawing alone has 4000 edges and 2000 surfaces there, about 256 KB.
+// 256 KB (tanmatsu-quake2's size) overflowed on the first frame of a map
+// (build 6: "Stack protection fault" in R_EdgeDrawing).
+#define ENGINE_STACK (512 * 1024)
 
 static atomic_uint frames_done;
 
