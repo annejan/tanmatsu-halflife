@@ -260,8 +260,17 @@ Budget: 28.4 MB PSRAM free at start (Duke3D) - 6.26 MB `.bss` - about
 1.5 MB display and audio = about 20.6 MB of heap. c2a1 peaks at 23.64
 MB on the host (about 2.5 MB of that outside the pools: SDL, libc, game
 `new`; the badge's share is unknown). **About 3 MB over, on the host
-numbers.** (The Quake 2 port reports a 19.9 MB PSRAM heap pool; why it
-is smaller than Duke3D's 28.4 MB is not known yet.)
+numbers.**
+
+Budget corrected (2026-12-14, with the Quake 2 session's answer): the
+PSRAM heap is what `.ext_ram.bss` leaves. Duke3D: 28,443,112 bytes free
+at the first heartbeat + 3,114,968 bytes `.ext_ram.bss` = 31,558,080
+bytes (30.1 MiB) before any game statics. Quake 2: 13,192,636 bytes
+`.ext_ram.bss` (7 MB hunk pool and cmodel tables), hence its 19.9 MB
+pool. For us (MiB, as heaptrack prints): 30.1 - 5.98 `.bss` - about 1.5
+display and audio = **about 22.6 MiB of heap; c2a1 peaks at 23.64 MiB on
+the host: about 1 MiB over**, before the levers below and before
+knowing how much of the host's 2.5 MiB outside the pools is host-only.
 
 Still open, estimated: surface cache 1.5 -> 1.0 MB, sound cache 1.5 ->
 1.0 MB, `max_tents` 300 and `max_particles` 2048 (gameinfo), the badge's
@@ -299,6 +308,17 @@ badge numbers (2026-12-14, ESP32_QUAKE2 fcbd56f, 320x240 8-bit, PPA x2):
 Estimate for Half-Life at 400x240 16-bit: 1.25 times the pixels of
 Quake 2's 320x240, twice the bytes per pixel, skeletal models: below
 Quake 2's 24 to 27 fps, perhaps 12 to 20. Not measured.
+
+### Sound mixer
+
+Xash's mixer is its own (`engine/client/sound/s_mix.c`), not Quake 2's:
+no `snd_scaletable`, so ESP32_QUAKE2's silent 8-bit bug (`>> 11` instead
+of `>> 3`) does not apply. But the pitch and resample paths take
+`double offset_frac, double rate_scale` (`s_mix.c:44-100`) and
+`double rate` (`s_mix.c:205`); `channel_t.sample` is a `double`. Half-Life's
+11 and 22 kHz sounds go through them at any other output rate. The P4 does
+`double` in software (Duke3D's mixer did not keep up): make these
+`float` or fixed point before measuring sound on the badge.
 
 ### Licence
 
