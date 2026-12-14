@@ -85,14 +85,16 @@ void* Sys_LevelHeapRealloc(void* ptr, size_t size) {
     return moved;
 }
 
-void hl_level_heap_stats(size_t* free_bytes, size_t* largest) {
+void hl_level_heap_stats(size_t* free_bytes, size_t* largest, size_t* least_free) {
     if (level_heap == NULL) {
         *free_bytes = 0;
         *largest    = 0;
+        *least_free = 0;
         return;
     }
     multi_heap_info_t info;
     multi_heap_get_info(level_heap, &info);
     *free_bytes = info.total_free_bytes;
     *largest    = info.largest_free_block;
+    *least_free = info.minimum_free_bytes;
 }

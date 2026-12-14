@@ -33,11 +33,12 @@ void hl_input_stop(void);
 // quit.
 void hl_leave(void) __attribute__((noreturn));
 
-// The level heap (port/hl_levelheap.c, patch 0012): its size, and its free
-// bytes and largest free block for the heartbeat (0 before the first level).
+// The level heap (port/hl_levelheap.c, patch 0012): its size, and for the
+// heartbeat its free bytes, largest free block and the fewest free bytes
+// since it was made (0 before the first level).
 // c0a0b, the largest level measured on the host, holds 6.23 MB in it.
 #define HL_LEVEL_HEAP_SIZE (7 * 1024 * 1024)
-void hl_level_heap_stats(size_t* free_bytes, size_t* largest);
+void hl_level_heap_stats(size_t* free_bytes, size_t* largest, size_t* least_free);
 
 // Called by the engine side once a frame, for the stall detector and the
 // heartbeat (main/main.c).
