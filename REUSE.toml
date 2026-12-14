@@ -82,3 +82,11 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
 SPDX-License-Identifier = "CC0-1.0"
+
+# dr_mp3 by David Reid (dr_libs), the MP3 decoder of port/hl_codecs.c:
+# public domain or MIT No Attribution, at the user's choice.
+[[annotations]]
+path = "components/xash3d/port/third_party/dr_mp3.h"
+precedence = "override"
+SPDX-FileCopyrightText = "2018-2026 David Reid"
+SPDX-License-Identifier = "Unlicense OR MIT-0"
