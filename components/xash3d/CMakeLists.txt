@@ -148,7 +148,7 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")
-set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-O2;-Wno-error=incompatible-pointer-types")
+set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-Os;-Wno-error=incompatible-pointer-types")
 set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIONS
     "XASH_BUILD_COMMIT=\"${XASH_COMMIT}\";XASH_BUILD_BRANCH=\"tanmatsu\";XASH_BUILD_COMMIT_DATE=\"${XASH_COMMIT_DATE}\"")
 

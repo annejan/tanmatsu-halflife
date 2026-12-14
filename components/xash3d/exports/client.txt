@@ -39,6 +39,7 @@ IN_ClientLookEvent
 IN_ClientMoveEvent
 IN_DeactivateMouse
 IN_MouseEvent
+InitVGUISupportAPI
 Initialize
 KB_Find
 V_CalcRefdef
