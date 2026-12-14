@@ -1,0 +1,16 @@
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -50,6 +50,12 @@
+ 	#define MAX_DECAL_SURFS 256
+ #endif
+ 
++// A port can set the number of texture slots: each costs one image_t.
++#ifdef XASH_SOFT_MAX_TEXTURES
++	#undef MAX_TEXTURES
++	#define MAX_TEXTURES XASH_SOFT_MAX_TEXTURES
++#endif
++
+ #define MAX_DETAIL_TEXTURES 256
+ #define MAX_LIGHTMAPS       256
+ #define SUBDIVIDE_SIZE      64

@@ -77,9 +77,13 @@ set(xash_defines
     # Memory for the game overlay (1.23 MB of PSRAM, build 12):
     SEPARATE_BLIT                           # two 256-entry tables, not 384 KB (patch 0014)
     "XASH_SOFT_SURFCACHE_SIZE=(1024*1024)"  # was 1.87 MB at 400x240 (patch 0015)
-    # 128 bytes for each of the 1024 texture names, not 256 (patch 0017):
-    # the longest name loaded on the tram ride and in c2a1 had 45 characters.
+    # 128 bytes for each texture name, not 256 (patch 0017): the longest
+    # name loaded on the tram ride and in c2a1 had 45 characters.
     XASH_SOFT_IMAGE_NAME_LEN=128
+    # 1536 texture slots, not 1024 (patch 0032), 228 bytes each: Opposing
+    # Force needs 945 to 1108 from a fresh start (of1a1 1075, of4a2 1108),
+    # and slots stay taken across level changes (1265 after all 43 maps).
+    XASH_SOFT_MAX_TEXTURES=1536
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
