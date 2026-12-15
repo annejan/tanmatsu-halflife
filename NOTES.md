@@ -861,7 +861,13 @@ claim per run, the app removed from AppFS after each.
 - Build 56: of4a3 after of4a2 ran out of memory for cleansuit_scientist.mdl
   (543 KB): level heap full with of4a3 itself, main and sound heaps short.
   The image heap had 716 KB free. Build 57 (patch 0047) tries it last.
-  Not yet on the badge: the badge was off USB.
+- Build 57 on the badge (2026-12-15, office, not through a hub): of6a3,
+  of5a2, of4a2, of4a3, of3a5 in a row all load (4.7 to 5.6 s) and play at
+  8 to 17 fps, clean quit. Thinnest in of4a3: main 462 KB free, level 151 KB,
+  image 550 KB (least 80 KB), sound 590 KB.
+- To make room in AppFS the human allowed the delete of com.annejan.keen v1
+  (2273K). The human asks for about 25% volume in tests (office): the
+  scripts set game volume 0.15 with the speaker at its 50% default.
 - Next if 57 is still short: the surface cache (1 MB, r_surf.c:1203) down
   to 768 KB, or fewer temp entities (300 now, 1724 bytes each).
 
