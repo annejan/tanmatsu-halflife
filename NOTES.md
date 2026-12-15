@@ -871,7 +871,30 @@ claim per run, the app removed from AppFS after each.
 - Next if 57 is still short: the surface cache (1 MB, r_surf.c:1203) down
   to 768 KB, or fewer temp entities (300 now, 1724 bytes each).
 
+### Release 0.1.0 (2026-12-15)
+
+- CI: the reuse job failed since build 40 with `--include-submodules`
+  (mbedtls inside the engine has no REUSE headers); plain `reuse lint`
+  passes. Fixed in 80e6cf2.
+- Local release build tested with the game code only in
+  `/sd/apps/com.annejan.halflife/` (Opposing Force of1a1, 5.10 s, clean quit).
+- Tag v0.1.0 (2c25f7c), CI release with halflife-tanmatsu.bin, the three
+  .ovl files and com.annejan.halflife.zip. The human played the CI build:
+  "This went perfect . . good enough for a 0.1.0 release".
+- App repository pull request #312 (branch halflife-0.1.0 of the fork, from
+  a worktree; the shared checkout was on another session's branch).
+- Answers: the human allowed the deletes of com.annejan.keen v1 for room;
+  release without extras.pk3 (it is Xash3D FWGS's own file, not game data);
+  the licence route (game code as .ovl assets under LicenseRef-HLSDK) is fine.
+
 ## Lessons for the skill
+
+- A folder `/sd/apps/<slug>/` without `metadata.json` hides the app with
+  that slug in AppFS: the launcher lists the folders first and then skips
+  AppFS entries whose slug it has seen (tanmatsu-launcher
+  `main/app_metadata_parser.c:368-460`). When you copy an app's assets
+  there by hand, copy the whole package. Source: v0.1.0 test. Badge: yes.
+  Belongs: release.md.
 
 - In Xash3D the old sky's textures stay until the next map sets its own
   sky, after the next BSP file is read. When the sky is in level memory,
