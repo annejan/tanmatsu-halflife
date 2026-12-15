@@ -1,0 +1,23 @@
+diff --git a/engine/common/zone.c b/engine/common/zone.c
+--- a/engine/common/zone.c
++++ b/engine/common/zone.c
+@@ -169,8 +169,19 @@
+ 		return ptr;
+ 	if( arena != MEM_ARENA_SOUND && ( ptr = Sys_ArenaAlloc( MEM_ARENA_SOUND, size )) != NULL )
+ 		return ptr;
++#if XASH_MEM_IMAGE_ARENA
++	if( arena != MEM_ARENA_LEVEL && ( ptr = Sys_ArenaAlloc( MEM_ARENA_LEVEL, size )) != NULL )
++		return ptr;
++	// tanmatsu: the image heap last. It is full only while a picture is
++	// decoded, and mostly free in play (716 of 768 KB): Opposing Force's
++	// of4a3 after of4a2 found no room for cleansuit_scientist.mdl (543 KB)
++	// in the other three heaps.
++	if( arena != MEM_ARENA_IMAGE )
++		return Sys_ArenaAlloc( MEM_ARENA_IMAGE, size );
++#else
+ 	if( arena != MEM_ARENA_LEVEL )
+ 		return Sys_ArenaAlloc( MEM_ARENA_LEVEL, size );
++#endif
+ 	return NULL;
+ #else
+ 	return Q_malloc( size );
