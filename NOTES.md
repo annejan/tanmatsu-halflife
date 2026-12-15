@@ -837,6 +837,9 @@ claim per run, the app removed from AppFS after each.
   bevels used the model's pool, and inline models (*1: the tram) have
   none. Build 55 (patch 0045) uses the world's pool for them: ba_tram1
   11 to 13 fps, ba_power1 9 fps, ba_canal1 8 to 11 fps, clean quit.
+- Half-Life's own big levels on build 55 (c1a1, c1a2, c1a2b, c1a0c,
+  c5a1): all load in 2.8 to 3.4 s, clean quit. The heap sizes of builds
+  50 to 53 did not break them.
 - Free memory after of1a1's load (build 54): main 1.36 MB, level 285 KB,
   sound 598 KB, image 767 KB. The level heap's least was 1232 bytes during
   of4a2: it is still the tightest.
