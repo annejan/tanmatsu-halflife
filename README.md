@@ -11,17 +11,17 @@ build is configured. This repository adds the badge's platform layer in
 `components/xash3d/port/` and `main/`, on
 [tanmatsu-port-kit](https://github.com/annejan/tanmatsu-port-kit).
 
-**Status: playable, not yet released.** On the badge (builds 34 to 38):
+**Status: version 0.1.0, playable.** On the badge (builds 34 to 57):
 
 - A new game plays from the tram ride on at 8 to 22 frames a second,
   15 in the middle.
 - A level loads in 3 to 7 s.
 - Saving and loading work; saves survive a new build.
-- The biggest levels of the first chapters (c1a1, c1a2) and c5a1 load.
-  Memory is tight: the game uses almost all of the 32 MB PSRAM.
+- Opposing Force and Blue Shift load and run their levels (unattended
+  runs, the biggest Opposing Force maps one after another included);
+  a person has played Half-Life only.
+- Memory is tight: the game uses almost all of the 32 MB PSRAM.
 - Music plays (MP3, through dr_mp3).
-- Opposing Force and Blue Shift build (`gearbox.ovl`, `bshift.ovl`), but
-  have not been played on the badge yet.
 
 `NOTES.md` has every build, what it changed and what was measured.
 
