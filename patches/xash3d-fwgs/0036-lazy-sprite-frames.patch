@@ -1,0 +1,287 @@
+diff --git a/engine/ref_api.h b/engine/ref_api.h
+--- a/engine/ref_api.h
++++ b/engine/ref_api.h
+@@ -666,6 +666,10 @@
+ 
+ 	// vgui drawing implementation
+ 	void	(*VGUI_SetupDrawing)( qboolean rect );
++
++	// tanmatsu: a texture read from its file when first drawn (ref_soft
++	// with XASH_SOFT_LAZY_SKINS), else NULL
++	int	(*GL_LoadTextureLazy)( const char *name, int width, int height, int flags, int offset, int studioflags );
+ } ref_interface_t;
+ 
+ typedef int (*REFAPI)( int version, ref_interface_t *pFunctionTable, ref_api_t* engfuncs, ref_globals_t *pGlobals );
+diff --git a/engine/client/cl_sprite.c b/engine/client/cl_sprite.c
+--- a/engine/client/cl_sprite.c
++++ b/engine/client/cl_sprite.c
+@@ -146,6 +146,29 @@
+ 	return false;
+ }
+ 
++#if XASH_SOFT_LAZY_SPRITES
++// tanmatsu: the start of the sprite file in memory, while its frames load.
++// A frame of a Half-Life sprite is then read from the file when it is
++// first drawn: a level and the HUD load many that are never drawn
++// (Opposing Force's night vision: nine frames of 64 KB).
++static const byte *sprite_file;
++
++static int Mod_SpriteFrameTexture( const char *texname, const void *pin, const dspriteframe_t *pinframe, int bytes )
++{
++	if( sprite_file != NULL && bytes == 1 && ref.dllFuncs.GL_LoadTextureLazy != NULL )
++	{
++		int texnum = ref.dllFuncs.GL_LoadTextureLazy( texname, pinframe->width, pinframe->height,
++			r_texFlags, (const byte *)pin - sprite_file, 0 );
++		if( texnum )
++			return texnum;
++	}
++	return ref.dllFuncs.GL_LoadTexture( texname, pin, pinframe->width * pinframe->height * bytes, r_texFlags );
++}
++#define MOD_SPRITE_FRAME_TEXTURE( texname, pin, pinframe, bytes ) Mod_SpriteFrameTexture( texname, pin, &pinframe, bytes )
++#else
++#define MOD_SPRITE_FRAME_TEXTURE( texname, pin, pinframe, bytes ) ref.dllFuncs.GL_LoadTexture( texname, pin, pinframe.width * pinframe.height * bytes, r_texFlags )
++#endif
++
+ static const byte *Mod_SpriteLoadFrame( model_t *mod, const void *pin, mspriteframe_t **ppframe, int num )
+ {
+ 	dspriteframe_t pinframe;
+@@ -163,7 +186,7 @@
+ 	if( FBitSet( mod->flags, MODEL_CLIENT )) // it's a HUD sprite
+ 	{
+ 		Q_snprintf( texname, sizeof( texname ), "#HUD/%s(%s:%i%i).spr", sprite_name, group_suffix, num / 10, num % 10 );
+-		gl_texturenum = ref.dllFuncs.GL_LoadTexture( texname, pin, pinframe.width * pinframe.height * bytes, r_texFlags );
++		gl_texturenum = MOD_SPRITE_FRAME_TEXTURE( texname, pin, pinframe, bytes );
+ 	}
+ 	else
+ 	{
+@@ -180,7 +203,7 @@
+ 		if( gl_texturenum == 0 )
+ 		{
+ 			Q_snprintf( texname, sizeof( texname ), "#%s(%s:%i%i).spr", sprite_name, group_suffix, num / 10, num % 10 );
+-			gl_texturenum = ref.dllFuncs.GL_LoadTexture( texname, pin, pinframe.width * pinframe.height * bytes, r_texFlags );
++			gl_texturenum = MOD_SPRITE_FRAME_TEXTURE( texname, pin, pinframe, bytes );
+ 		}
+ 	}
+ 
+@@ -292,6 +315,11 @@
+ 	if( mod->numframes < 1 )
+ 		return;
+ 
++#if XASH_SOFT_LAZY_SPRITES
++	// only a Half-Life sprite: R_ImageLoadLazy reads its palette again
++	sprite_file = ( pin->version == SPRITE_VERSION_HL ) ? (const byte *)buffer : NULL;
++#endif
++
+ 	for( i = 0; i < mod->numframes; i++ )
+ 	{
+ 		frametype_t  frametype;
+@@ -319,6 +347,10 @@
+ 		if( pframetype == NULL )
+ 			break;
+ 	}
++
++#if XASH_SOFT_LAZY_SPRITES
++	sprite_file = NULL;
++#endif
+ }
+ 
+ void Mod_SpriteUnloadTextures( void *data )
+diff --git a/ref/soft/r_context.c b/ref/soft/r_context.c
+--- a/ref/soft/r_context.c
++++ b/ref/soft/r_context.c
+@@ -542,5 +542,8 @@
+ 	R_FillTriAPI,
+ 
+ 	VGUI_SetupDrawing,
++#if XASH_SOFT_LAZY_SKINS
++	GL_LoadTextureLazy,
++#endif
+ };
+ 
+diff --git a/ref/soft/r_local.h b/ref/soft/r_local.h
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -391,6 +391,7 @@
+ image_t *R_GetTexture( unsigned int texnum );
+ #if XASH_SOFT_LAZY_SKINS
+ int GL_LoadTextureLazy( const char *name, int width, int height, int flags, int offset, int studioflags );
++void R_ImageLoadLazy( image_t *tex );
+ #endif
+ 
+ // tanmatsu: a texture's 16-bit pixels, which an indexed texture frees once
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -14,6 +14,9 @@
+ */
+ 
+ #include "r_local.h"
++#if XASH_SOFT_LAZY_SKINS
++#include "sprite.h"
++#endif
+ 
+ #define TEXTURES_HASH_SIZE ( MAX_TEXTURES >> 2 )
+ 
+@@ -246,10 +249,6 @@
+ 	}
+ }
+ 
+-#if XASH_SOFT_LAZY_SKINS
+-static void R_ImageLoadLazy( image_t *tex );
+-#endif
+-
+ pixel_t *R_TexturePixels( image_t *tex )
+ {
+ #if XASH_SOFT_LAZY_SKINS
+@@ -883,50 +882,105 @@
+ ================
+ R_ImageLoadLazy
+ 
+-The skin "#models/foo/skin.mdl" is in models/foo.mdl: its texels and
++A studio skin "#models/foo/skin.mdl" is in models/foo.mdl: its texels and
+ palette at lazy_offset, as Mod_LoadStudioModel read them from the file.
++A sprite frame "#sprites/foo(frame:00).spr" or "#HUD/sprites/foo(...)" is
++in sprites/foo.spr: its palette after the header, its dspriteframe_t and
++texels at lazy_offset, as Mod_SpriteLoadTextures read them.
+ ================
+ */
+-static void R_ImageLoadLazy( image_t *tex )
++void R_ImageLoadLazy( image_t *tex )
+ {
+ 	const size_t texels = (size_t)tex->srcWidth * tex->srcHeight;
+-	const size_t size = sizeof( mstudiotexture_t ) + texels + 768;
+ 	const int offset = tex->lazy_offset;
++	const size_t namelen = Q_strlen( tex->name );
++	const qboolean sprite = namelen > 4 && !Q_stricmp( tex->name + namelen - 4, ".spr" );
+ 	char path[sizeof( tex->name ) + 8];
+-	mstudiotexture_t *pt;
++	byte *buf = NULL;
++	size_t size = 0, head;
+ 	rgbdata_t *pic;
+ 	qboolean ok = false;
+ 	file_t *f;
+-	char *slash;
++	char *end;
+ 
+ 	tex->lazy_offset = -1; // stays when the read fails
+ 
+-	if( tex->name[0] != '#' )
++	if( tex->name[0] != '#' || offset <= 0 )
+ 		return;
+ 	Q_strncpy( path, tex->name + 1, sizeof( path ));
+-	slash = Q_strrchr( path, '/' );
+-	if( !slash )
++	if( sprite )
++	{
++		if( !Q_strncmp( path, "HUD/", 4 ))
++			memmove( path, path + 4, Q_strlen( path + 4 ) + 1 );
++		end = Q_strchr( path, '(' );
++	}
++	else end = Q_strrchr( path, '/' );
++	if( !end )
+ 		return;
+-	Q_strncpy( slash, ".mdl", sizeof( path ) - ( slash - path ));
+-
+-	pt = Mem_Calloc( r_temppool, size );
+-	pt->width = tex->srcWidth;
+-	pt->height = tex->srcHeight;
+-	pt->flags = tex->lazy_flags;
++	Q_strncpy( end, sprite ? ".spr" : ".mdl", sizeof( path ) - ( end - path ));
+ 
+ 	f = gEngfuncs.fsapi->Open( path, "rb", false );
+-	if( f )
++	if( !f )
++	{
++		gEngfuncs.Con_Printf( S_WARN "%s: no file %s for %s\n", __func__, path, tex->name );
++		return;
++	}
++
++	if( sprite )
+ 	{
++		dsprite_hl_t hdr;
++		short numi = 0;
++		byte pal[768];
++
++		head = sizeof( dspriteframe_t );
++		size = texels; // what Mod_SpriteLoadFrame passes: the texels only
++		if( gEngfuncs.fsapi->Read( f, &hdr, sizeof( hdr )) == sizeof( hdr )
++			&& hdr.ident == IDSPRITEHEADER && hdr.version == SPRITE_VERSION_HL
++			&& gEngfuncs.fsapi->Read( f, &numi, sizeof( numi )) == sizeof( numi )
++			&& numi > 0 && numi <= 256
++			&& gEngfuncs.fsapi->Read( f, pal, numi * 3 ) == numi * 3 )
++		{
++			// install the palette as Mod_SpriteLoadTextures does
++			const char *palname = hdr.texFormat == SPR_INDEXALPHA ? "#gradient.pal" :
++				hdr.texFormat == SPR_ALPHTEST ? "#masked.pal" : "#texgamma.pal";
++			rgbdata_t *ppal = gEngfuncs.FS_LoadImage( palname, pal, numi * 3 );
++
++			if( ppal )
++				gEngfuncs.FS_FreeImage( ppal );
++			ok = ppal != NULL;
++		}
++	}
++	else
++	{
++		head = sizeof( mstudiotexture_t );
++		size = head + texels + 768;
++		ok = true;
++	}
++
++	if( ok )
++	{
++		buf = Mem_Calloc( r_temppool, head + texels + ( sprite ? 0 : 768 ));
++		if( !sprite )
++		{
++			mstudiotexture_t *pt = (mstudiotexture_t *)buf;
++
++			pt->width = tex->srcWidth;
++			pt->height = tex->srcHeight;
++			pt->flags = tex->lazy_flags;
++		}
++		const size_t want = sprite ? head + texels : texels + 768;
++		byte *dst = sprite ? buf : buf + head;
+ 		ok = gEngfuncs.fsapi->Seek( f, offset, SEEK_SET ) == 0
+-			&& gEngfuncs.fsapi->Read( f, pt + 1, texels + 768 ) == (fs_offset_t)( texels + 768 );
+-		gEngfuncs.fsapi->Close( f );
++			&& gEngfuncs.fsapi->Read( f, dst, want ) == (fs_offset_t)want;
+ 	}
++	gEngfuncs.fsapi->Close( f );
+ 
+ 	if( ok )
+ 	{
+ 		gEngfuncs.Image_SetForceFlags( 0 );
+-		gEngfuncs.Image_SetMDLPointer( (byte *)( pt + 1 ));
+-		pic = gEngfuncs.FS_LoadImage( tex->name, (byte *)pt, size );
++		if( !sprite )
++			gEngfuncs.Image_SetMDLPointer( buf + head );
++		pic = gEngfuncs.FS_LoadImage( tex->name, buf, size );
+ 		if( pic )
+ 		{
+ 			GL_ProcessImage( tex, pic );
+@@ -937,9 +991,10 @@
+ 	}
+ 
+ 	if( tex->lazy_offset )
+-		gEngfuncs.Con_Printf( S_WARN "%s: no skin %s in %s\n", __func__, tex->name, path );
++		gEngfuncs.Con_Printf( S_WARN "%s: could not read %s from %s\n", __func__, tex->name, path );
+ 
+-	Mem_Free( pt );
++	if( buf )
++		Mem_Free( buf );
+ }
+ #endif
+ 
+diff --git a/ref/soft/r_draw.c b/ref/soft/r_draw.c
+--- a/ref/soft/r_draw.c
++++ b/ref/soft/r_draw.c
+@@ -161,6 +161,10 @@
+ void GAME_EXPORT R_DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, int texnum )
+ {
+ 	image_t *pic = R_GetTexture( texnum );
++#if XASH_SOFT_LAZY_SKINS
++	if( pic->lazy_offset > 0 )
++		R_ImageLoadLazy( pic );
++#endif
+ 	int     width = pic->width, height = pic->height;
+ //	GL_Bind( XASH_TEXTURE0, texnum );
+ 	if( s2 > 1.0f || t2 > 1.0f )

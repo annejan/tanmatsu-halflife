@@ -91,6 +91,9 @@ set(xash_defines
     # A studio skin is read from its model file when first drawn (patch
     # 0035): of1a1 loads 634 skins (5.7 MB) and draws 25 at the start.
     XASH_SOFT_LAZY_SKINS=1
+    # The same for the frames of Half-Life sprites (patch 0036): of1a1 loads
+    # 218 frames (1.58 MB), HUD night vision and CTF among them.
+    XASH_SOFT_LAZY_SPRITES=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
