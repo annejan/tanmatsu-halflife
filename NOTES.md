@@ -797,6 +797,14 @@ across runs even though the frame time is noisy (monsters move).
   sprite frames (1.58 MB), 46 of them HUD (973 KB: nine 64 KB night-vision
   frames, a CTF HUD). PC: of1a1 25.64 to 23.95 MB; the Half-Life HUD
   draws the same pixels as without it.
+- Build 45 on the badge: of1a1 loads in 6.46 s; free after the load:
+  PSRAM 1.4 MB, level heap 900 KB, sound heap 587 KB (build 44: 916, 360,
+  587 KB). Then "_Mem_AllocPool: out of memory" for a sprite's pool: the
+  zone's table of pools grew by one entry with a realloc for every new
+  pool. At 219 pools (about 100 bytes each, 22 KB) it found no piece that
+  size, and every growth had left a hole.
+- Build 46 (patch 0037, `XASH_POOLCHAIN_MIN=512`): room for 512 pools at
+  the first pool, doubled when full.
 
 ## Lessons for the skill
 
