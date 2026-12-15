@@ -1,0 +1,71 @@
+diff --git a/engine/client/dll_int/ref_common.c b/engine/client/dll_int/ref_common.c
+--- a/engine/client/dll_int/ref_common.c
++++ b/engine/client/dll_int/ref_common.c
+@@ -103,6 +103,29 @@
+ 
+ #if XASH_MEM_ARENAS
+ extern int mod_loading; // model.c
++
++// tanmatsu: the sky's textures, freed with the world (R_FreeSkybox). Its
++// faces are in the level's memory, and the renderer freed them only after
++// the next map had set its own sky: they cut the level heap in pieces under
++// that map's BSP file (Opposing Force's of5a2: 2.37 MB found no room in 8 MB
++// free, largest piece 1.77 MB).
++static int r_skyboxTextures[SKYBOX_MAX_SIDES];
++
++void R_FreeSkybox( void )
++{
++	int i;
++
++	if( !ref.initialized )
++		return;
++
++	ref.dllFuncs.R_SetupSky( NULL );
++	for( i = 0; i < SKYBOX_MAX_SIDES; i++ )
++	{
++		if( r_skyboxTextures[i] )
++			ref.dllFuncs.GL_FreeTexture( r_skyboxTextures[i] );
++		r_skyboxTextures[i] = 0;
++	}
++}
+ #endif
+ 
+ void R_SetupSky( const char *name )
+@@ -162,6 +185,9 @@
+ 	{
+ 		SetBits( world.flags, FWORLD_CUSTOM_SKYBOX );
+ 		Con_DPrintf( "done\n" );
++#if XASH_MEM_ARENAS
++		memcpy( r_skyboxTextures, skyboxTextures, sizeof( r_skyboxTextures ));
++#endif
+ 		ref.dllFuncs.R_SetupSky( skyboxTextures );
+ 		return; // loaded
+ 	}
+diff --git a/engine/client/ref_common.h b/engine/client/ref_common.h
+--- a/engine/client/ref_common.h
++++ b/engine/client/ref_common.h
+@@ -52,6 +52,9 @@
+ void GL_RenderFrame( const struct ref_viewpass_s *rvp );
+ 
+ void R_SetupSky( const char *name );
++#if XASH_MEM_ARENAS
++void R_FreeSkybox( void );
++#endif
+ 
+ // common engine and renderer cvars
+ extern convar_t r_decals;
+diff --git a/engine/common/model.c b/engine/common/model.c
+--- a/engine/common/model.c
++++ b/engine/common/model.c
+@@ -596,6 +596,11 @@
+ 	// free sequence files on studiomodels
+ 	Mod_PurgeStudioCache();
+ 
++#if XASH_MEM_ARENAS && !XASH_DEDICATED
++	// tanmatsu: the old map's sky goes before the new map's BSP file is read
++	R_FreeSkybox();
++#endif
++
+ 	model_t *pworld = Mod_FindName( name, false );
+ 
+ 	// FIXME: probably shouldn't be handled as an error
