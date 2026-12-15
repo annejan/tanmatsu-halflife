@@ -1,0 +1,92 @@
+diff --git a/engine/common/model.c b/engine/common/model.c
+--- a/engine/common/model.c
++++ b/engine/common/model.c
+@@ -310,6 +310,30 @@
+ 	return loaded;
+ }
+ 
++#if XASH_LAZY_VIEW_MODELS
++// tanmatsu: a level precaches the view and player models of every weapon
++// (Opposing Force: 19 view models, 1.33 MB in of1a1), while the player
++// holds few of them. Such a model is registered as a studio model without
++// its data, and Mod_StudioExtradata loads it at its first use.
++static qboolean mod_load_now;
++
++static qboolean Mod_LoadLater( const model_t *mod )
++{
++	return !mod_load_now && ( !Q_strnicmp( mod->name, "models/v_", 9 ) || !Q_strnicmp( mod->name, "models/p_", 9 ));
++}
++
++static model_t *Mod_LoadModel( model_t *mod, qboolean crash );
++
++void Mod_LoadDeferred( model_t *mod )
++{
++	mod_load_now = true;
++	mod->type = mod_bad;
++	mod->needload = NL_NEEDS_LOADED;
++	Mod_LoadModel( mod, false );
++	mod_load_now = false;
++}
++#endif
++
+ static model_t *Mod_LoadModel_( model_t *mod, qboolean crash )
+ {
+ 	char		tempname[MAX_QPATH];
+@@ -335,6 +359,14 @@
+ 		return NULL;
+ 	}
+ 
++#if XASH_LAZY_VIEW_MODELS
++	if( Mod_LoadLater( mod ))
++	{
++		mod->type = mod_studio; // no mempool yet: Mod_StudioExtradata loads it
++		return mod;
++	}
++#endif
++
+ 	// store modelname to show error
+ 	Q_strncpy( tempname, mod->name, sizeof( tempname ));
+ 	COM_FixSlashes( tempname );
+diff --git a/engine/common/mod_studio.c b/engine/common/mod_studio.c
+--- a/engine/common/mod_studio.c
++++ b/engine/common/mod_studio.c
+@@ -238,6 +238,12 @@
+ */
+ void *GAME_EXPORT Mod_StudioExtradata( model_t *mod )
+ {
++#if XASH_LAZY_VIEW_MODELS
++	// a model registered without its data (model.c): load it now; a model
++	// that fails to load is cleared, name and type
++	if( mod && mod->type == mod_studio && !mod->mempool && mod->name[0] )
++		Mod_LoadDeferred( mod );
++#endif
+ 	if( mod && mod->type == mod_studio )
+ 		return mod->cache.data;
+ 	return NULL;
+diff --git a/engine/common/mod_local.h b/engine/common/mod_local.h
+--- a/engine/common/mod_local.h
++++ b/engine/common/mod_local.h
+@@ -157,6 +157,9 @@
+ void Mod_LoadCacheFile( const char *path, struct cache_user_s *cu );
+ void *Mod_AliasExtradata( model_t *mod );
+ void *Mod_StudioExtradata( model_t *mod );
++#if XASH_LAZY_VIEW_MODELS
++void Mod_LoadDeferred( model_t *mod );
++#endif
+ model_t *Mod_FindName( const char *name, qboolean trackCRC );
+ model_t *Mod_ForName( const char *name, qboolean crash, qboolean trackCRC );
+ qboolean Mod_ValidateCRC( const char *name, uint32_t crc );
+diff --git a/engine/client/dll_int/ref_common.c b/engine/client/dll_int/ref_common.c
+--- a/engine/client/dll_int/ref_common.c
++++ b/engine/client/dll_int/ref_common.c
+@@ -239,6 +239,10 @@
+ {
+ 	if( type == mod_alias || type == mod_studio )
+ 	{
++#if XASH_LAZY_VIEW_MODELS
++		if( type == mod_studio )
++			return Mod_StudioExtradata( m ); // loads a model registered without its data
++#endif
+ 		if( m && m->type == type )
+ 			return m->cache.data;
+ 		return NULL;

@@ -97,6 +97,9 @@ set(xash_defines
     # The table of memory pools made once for 512 pools, doubled when full,
     # not moved for every new pool (patch 0037).
     XASH_POOLCHAIN_MIN=512
+    # View and player weapon models (models/v_*, models/p_*) are loaded at
+    # their first use, not when the level precaches them (patch 0039).
+    XASH_LAZY_VIEW_MODELS=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
