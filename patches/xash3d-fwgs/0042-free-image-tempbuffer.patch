@@ -1,0 +1,21 @@
+diff --git a/engine/common/imagelib/img_main.c b/engine/common/imagelib/img_main.c
+--- a/engine/common/imagelib/img_main.c
++++ b/engine/common/imagelib/img_main.c
+@@ -596,6 +596,17 @@
+ 	if( pack->buffer ) Mem_Free( pack->buffer );
+ 	if( pack->palette ) Mem_Free( pack->palette );
+ 	Mem_Free( pack );
++#if XASH_MEM_IMAGE_ARENA
++	// tanmatsu: the resample and flip buffer grows to the biggest picture
++	// and stayed between pictures, 64 KB in the middle of the image heap,
++	// so a 256 KB sky face found no room in 324 KB free (of4a2, build 51).
++	// The renderer has its copy now: a next picture makes it again.
++	if( image.tempbuffer )
++	{
++		Mem_Free( image.tempbuffer );
++		image.tempbuffer = NULL;
++	}
++#endif
+ }
+ 
+ /*
