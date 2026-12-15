@@ -806,7 +806,51 @@ across runs even though the frame time is noisy (monsters move).
 - Build 46 (patch 0037, `XASH_POOLCHAIN_MIN=512`): room for 512 pools at
   the first pool, doubled when full.
 
+### Builds 47 to 54 (2026-12-15): Opposing Force plays three levels
+
+Unattended runs of of1a1, of4a2 and of3a4 (joystick.cfg script), one
+claim per run, the app removed from AppFS after each.
+
+| Build | Change | Result on the badge |
+|---|---|---|
+| 47 | sky loaded as level data (0038) | of1a1 plays 10 to 11.5 fps; a 324 KB speech file finds no room 20 s in |
+| 48 | view and player weapon models loaded at first use (0039; of1a1 23.95 to 22.26 MB on the PC) | of1a1 passes (5.33 s, 11 fps); of4a2 cannot copy scientist.mdl (713 KB) |
+| 49 | a studio model keeps its file buffer as its data (0040) | of4a2 loads (5.61 s); its fifth sky face (256 KB RGBA) finds no room |
+| 50 | image heap 1 MB for ImageLib (0041), level heap 10 MB | of4a2 fails earlier: 395 KB world block; image heap peak only 270 KB |
+| 51 | image 384 KB, sound 1.75 MB, level 10.875 MB | sky face finds no room in 324 KB free: ImageLib's work buffer stays |
+| 52 | that buffer freed with each picture (0042); image 512 KB | the sky face's TGA file (192 KB) finds no room in the level heap |
+| 53 | files read for a picture go to the image heap (0043); image 768 KB, sound 1.5 MB, level 10.75 MB | the fifth face's 16-bit pixels (128 KB) find no room |
+| 54 | sky faces at half size, 128x128 (0044); 0038's sky test fixed | of1a1 11 fps, of4a2 14 fps, of3a4 17 fps, clean quit |
+
+- Two runs were lost to the test procedure, not the code: the app reads
+  `nextgame.txt` once and deletes it, and an overlay of an older build
+  is refused ("made for app ..."). Every run uploads both again.
+- Patch 0038 tested `FBitSet( flags, TF_SKY )`. TF_SKY is three bits and
+  FBitSet is true for any one, so every TF_NOMIPMAP texture (fonts, HUD)
+  counted as sky; with 0044 the PC drew every font as garbage. Both test
+  TF_SKYSIDE now.
+- The sky at half size is not yet checked by eye: no PC screenshot showed
+  the sky. Question for the human: does the sky of c1a0 or of1a1 look
+  right?
+- Free memory after of1a1's load (build 54): main 1.36 MB, level 285 KB,
+  sound 598 KB, image 767 KB. The level heap's least was 1232 bytes during
+  of4a2: it is still the tightest.
+
 ## Lessons for the skill
+
+- `FBitSet( flags, TF_SKY )` is true for every TF_NOMIPMAP texture:
+  TF_SKY is a mask of three bits (engine/ref_api.h:86). Test TF_SKYSIDE
+  for sky faces. Source: patches/xash3d-fwgs/0038 and 0044 (957dd31). Badge:
+  no (seen on the PC as garbled fonts). Belongs: symptoms (picture).
+- Xash3D's `Mem_Realloc( other_pool, block, size )` moves a block to
+  another pool without a copy (zone.c, Mem_MigratePoolBig): a loader can
+  keep the file buffer as its data and halve its peak. Source: patch
+  0040 (07cb7ce). Badge: yes. Belongs: storage-memory.md.
+- Short-lived decode buffers in the same heap as level data cut it into
+  pieces: a heap of their own (here 768 KB for pictures and their files)
+  fixed loads that failed with 1.9 MB free over three heaps. Size it from
+  the heartbeat's least-free value. Source: patches 0041 to 0043, builds
+  50 to 53. Badge: yes. Belongs: storage-memory.md.
 
 - tpk_crashlog's `__wrap_esp_panic_handler` (port-kit
   `components/tpk_crashlog/src/tpk_crashlog.c:67`, ae58c7b) has no
