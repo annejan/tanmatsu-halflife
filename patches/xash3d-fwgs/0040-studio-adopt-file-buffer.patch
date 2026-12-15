@@ -1,0 +1,128 @@
+diff --git a/engine/common/model.c b/engine/common/model.c
+--- a/engine/common/model.c
++++ b/engine/common/model.c
+@@ -299,6 +299,9 @@
+ // How many model loaders run (zone.c puts what they allocate in the
+ // level's memory, XASH_MEM_ARENAS).
+ int mod_loading;
++#if XASH_STUDIO_ADOPT_BUFFER
++qboolean mod_buffer_adopted;
++#endif
+ 
+ static model_t *Mod_LoadModel_( model_t *mod, qboolean crash );
+ 
+@@ -387,6 +390,21 @@
+ 	mod->needload = NL_PRESENT;
+ 	mod->type = mod_bad;
+ 
++#if XASH_STUDIO_ADOPT_BUFFER
++	// the CRC is taken from the file as read: the studio loader may keep
++	// the buffer as the model's data and change it
++	model_info_t *pcrc = &mod_crcinfo[mod - mod_known];
++	uint32_t fileCRC = 0;
++
++	if( FBitSet( pcrc->flags, FCRC_SHOULD_CHECKSUM ))
++	{
++		CRC32_Init( &fileCRC );
++		CRC32_ProcessBuffer( &fileCRC, buf, length );
++		fileCRC = CRC32_Final( fileCRC );
++	}
++	mod_buffer_adopted = false;
++#endif
++
+ 	// call the apropriate loader
+ 	switch( *(uint *)buf )
+ 	{
+@@ -411,6 +429,16 @@
+ 		return NULL;
+ 	}
+ 
++#if XASH_STUDIO_ADOPT_BUFFER
++	if( mod_buffer_adopted )
++	{
++		// the buffer is the model's data now: freed with the model's pool
++		mod_buffer_adopted = false;
++		buf = mod->cache.data;
++		length = 0;
++	}
++#endif
++
+ 	if( loaded )
+ 	{
+ 		if( world.loading )
+@@ -442,8 +470,15 @@
+ 
+ 	if( !loaded || !loaded2 )
+ 	{
++#if XASH_STUDIO_ADOPT_BUFFER
++		qboolean adopted = buf == mod->cache.data && buf != NULL;
++		Mod_FreeModel( mod );
++		if( !adopted )
++			Mem_Free( buf );
++#else
+ 		Mod_FreeModel( mod );
+ 		Mem_Free( buf );
++#endif
+ 
+ 		if( crash ) Host_Error( "Could not load model %s\n", tempname );
+ 		else Con_Printf( S_ERROR "Could not load model %s\n", tempname );
+@@ -458,9 +493,13 @@
+ 	{
+ 		uint32_t currentCRC;
+ 
++#if XASH_STUDIO_ADOPT_BUFFER
++		currentCRC = fileCRC;
++#else
+ 		CRC32_Init( &currentCRC );
+ 		CRC32_ProcessBuffer( &currentCRC, buf, length );
+ 		currentCRC = CRC32_Final( currentCRC );
++#endif
+ 
+ 		if( FBitSet( p->flags, FCRC_CHECKSUM_DONE ))
+ 		{
+@@ -473,6 +512,9 @@
+ 			p->initialCRC = currentCRC;
+ 		}
+ 	}
++#if XASH_STUDIO_ADOPT_BUFFER
++	if( buf != mod->cache.data )
++#endif
+ 	Mem_Free( buf );
+ 
+ 	return mod;
+diff --git a/engine/common/mod_studio.c b/engine/common/mod_studio.c
+--- a/engine/common/mod_studio.c
++++ b/engine/common/mod_studio.c
+@@ -1254,9 +1254,19 @@
+ 		}
+ #endif
+ 
++#if XASH_STUDIO_ADOPT_BUFFER
++		// tanmatsu: keep the file buffer as the model's data, moved to the
++		// model's pool, instead of a copy: a model load then needs the
++		// model's size once, not twice (Opposing Force's scientist.mdl,
++		// 713 KB, found no room for its copy). Mod_LoadModel_ took the CRC
++		// before, and does not free the buffer (mod_buffer_adopted).
++		mod->cache.data = Mem_Realloc( mod->mempool, buffer, phdr->length );
++		mod_buffer_adopted = true;
++#else
+ 		// NOTE: don't modify source buffer because it's used for CRC computing
+ 		mod->cache.data = Mem_Calloc( mod->mempool, phdr->length );
+ 		memcpy( mod->cache.data, buffer, phdr->length );
++#endif
+ 		phdr = mod->cache.data;
+ 
+ #if !XASH_DEDICATED
+diff --git a/engine/common/mod_local.h b/engine/common/mod_local.h
+--- a/engine/common/mod_local.h
++++ b/engine/common/mod_local.h
+@@ -191,6 +191,9 @@
+ // mod_studio.c
+ //
+ void Mod_LoadStudioModel( model_t *mod, void *buffer, size_t buffersize, qboolean *loaded );
++#if XASH_STUDIO_ADOPT_BUFFER
++extern qboolean mod_buffer_adopted; // the loader kept the file buffer as the model's data
++#endif
+ void Mod_InitStudioAPI( void );
+ void Mod_InitStudioHull( void );
+ void Mod_ResetStudioAPI( void );

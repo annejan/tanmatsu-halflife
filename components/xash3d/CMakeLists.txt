@@ -100,6 +100,9 @@ set(xash_defines
     # View and player weapon models (models/v_*, models/p_*) are loaded at
     # their first use, not when the level precaches them (patch 0039).
     XASH_LAZY_VIEW_MODELS=1
+    # A studio model keeps its file buffer as its data instead of a copy,
+    # so its load needs its size once, not twice (patch 0040).
+    XASH_STUDIO_ADOPT_BUFFER=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
