@@ -844,7 +844,38 @@ claim per run, the app removed from AppFS after each.
   sound 598 KB, image 767 KB. The level heap's least was 1232 bytes during
   of4a2: it is still the tightest.
 
+### Builds 56 and 57 (2026-12-15): the biggest maps, one after another
+
+- PC scan of all 230 maps (scout/runopb/scan, one process a map, heap
+  tracer): the single-player peak is Opposing Force's of4a3, 27.3 MB, then
+  of4a2, 27.0 MB (passes on the badge). Half-Life's highest is c2a5e, 21.9 MB;
+  Blue Shift's is ba_power1, 22.6 MB. The biggest BSP files: c1a1f 3.37 MB,
+  of4a3 3.05 MB.
+- Build 55 on the badge, the five biggest Opposing Force maps in a row:
+  of4a3, of4a4, of2a5 and of6a3 load (5.0 to 6.0 s, 6 to 15 fps). of5a2,
+  after of6a3, did not: its BSP file (2.37 MB) found no room in 8 MB free,
+  largest piece 1.77 MB. The old map's sky faces were still in the level heap
+  (the renderer freed them only after the next sky; found on the PC with
+  name prints). Build 56 (patch 0046) frees the sky in Mod_LoadWorld:
+  of5a2 then loads.
+- Build 56: of4a3 after of4a2 ran out of memory for cleansuit_scientist.mdl
+  (543 KB): level heap full with of4a3 itself, main and sound heaps short.
+  The image heap had 716 KB free. Build 57 (patch 0047) tries it last.
+  Not yet on the badge: the badge was off USB.
+- Next if 57 is still short: the surface cache (1 MB, r_surf.c:1203) down
+  to 768 KB, or fewer temp entities (300 now, 1724 bytes each).
+
 ## Lessons for the skill
+
+- In Xash3D the old sky's textures stay until the next map sets its own
+  sky, after the next BSP file is read. When the sky is in level memory,
+  free it before the next world loads (Mod_LoadWorld). Source: patch 0046
+  (e096ebd). Badge: yes (of5a2 after of6a3). Belongs: storage-memory.md.
+- To find which textures survive a map change, print names at each 8-bit
+  index alloc and free on the PC, and diff the set at "Spawn Server".
+  Run a copy of the binary, not a symlink: Xash3D loads its renderer from
+  the folder the binary resolves to. Source: scout/rundbg. Badge: no.
+  Belongs: diagnostics.md.
 
 - `FBitSet( flags, TF_SKY )` is true for every TF_NOMIPMAP texture:
   TF_SKY is a mask of three bits (engine/ref_api.h:86). Test TF_SKYSIDE
