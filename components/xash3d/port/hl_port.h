@@ -48,12 +48,14 @@ void hl_change_game(const char* game) __attribute__((noreturn));
 // The image heap (patch 0041) takes ImageLib's decoded pictures out of the
 // level heap. On the badge it peaked at 270 KB (a 256 KB sky face, of1a1,
 // build 50); a bigger picture goes to the main heap. With 384 KB a sky
-// face found no room after a level change (build 51). The sound heap never
-// had less than 511 KB of its 1.75 MB free (of1a1 and of4a2, build 51).
-// The three together are as big as the level and sound heaps were before.
-#define HL_LEVEL_HEAP_SIZE (10 * 1024 * 1024 + 896 * 1024)
-#define HL_SOUND_HEAP_SIZE (1664 * 1024)
-#define HL_IMAGE_HEAP_SIZE (512 * 1024)
+// face found no room after a level change (build 51). It also holds the
+// file a picture is read from (a sky face's TGA, 192 KB; patch 0043). The
+// sound heap never had less than 384 KB of its 1.625 MB free (of1a1 and
+// of4a2, build 52). The three together are as big as the level and sound
+// heaps were before.
+#define HL_LEVEL_HEAP_SIZE (10 * 1024 * 1024 + 768 * 1024)
+#define HL_SOUND_HEAP_SIZE (1536 * 1024)
+#define HL_IMAGE_HEAP_SIZE (768 * 1024)
 // For the heartbeat: free bytes, largest free block and the fewest free
 // bytes since the arena was made (all 0 before its first use).
 void hl_arena_stats(int arena, size_t* free_bytes, size_t* least_free);

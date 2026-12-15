@@ -1,0 +1,51 @@
+diff --git a/engine/common/imagelib/img_main.c b/engine/common/imagelib/img_main.c
+--- a/engine/common/imagelib/img_main.c
++++ b/engine/common/imagelib/img_main.c
+@@ -413,8 +413,27 @@
+ loading and unpack to rgba any known image
+ ================
+ */
++#if XASH_MEM_IMAGE_ARENA
++// tanmatsu: how many picture loads run. zone.c puts the file a picture is
++// read from in the image heap too, next to its decoded pixels: in the
++// level heap a sky face's file (192 KB) found no room (of4a2, build 52).
++int image_loading;
++
++static rgbdata_t *FS_LoadImage_( const char *filename, const byte *buffer, size_t size );
++
+ rgbdata_t *FS_LoadImage( const char *filename, const byte *buffer, size_t size )
+ {
++	image_loading++;
++	rgbdata_t *pic = FS_LoadImage_( filename, buffer, size );
++	image_loading--;
++	return pic;
++}
++
++static rgbdata_t *FS_LoadImage_( const char *filename, const byte *buffer, size_t size )
++#else
++rgbdata_t *FS_LoadImage( const char *filename, const byte *buffer, size_t size )
++#endif
++{
+ 	const char	*ext = COM_FileExtension( filename );
+ 	string		loadname;
+ 
+diff --git a/engine/common/zone.c b/engine/common/zone.c
+--- a/engine/common/zone.c
++++ b/engine/common/zone.c
+@@ -132,6 +132,7 @@
+ #define MEM_LEVEL_BIG_SIZE      ( 64 * 1024 )
+ #if XASH_MEM_IMAGE_ARENA
+ #define MEM_IMAGE_POOL          BIT( 26 )
++extern int image_loading; // img_main.c: how many picture loads run
+ #endif
+ 
+ static int Mem_PickArena( const mempool_t *pool, size_t size )
+@@ -139,6 +140,8 @@
+ #if XASH_MEM_IMAGE_ARENA
+ 	if( FBitSet( pool->flags, MEM_IMAGE_POOL ))
+ 		return MEM_ARENA_IMAGE;
++	if( FBitSet( pool->flags, MEM_FILES_POOL ) && image_loading > 0 )
++		return MEM_ARENA_IMAGE; // the file a picture is read from
+ #endif
+ 	if( FBitSet( pool->flags, MEM_LEVEL_POOL ))
+ 		return MEM_ARENA_LEVEL;
