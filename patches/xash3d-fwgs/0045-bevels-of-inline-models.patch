@@ -1,0 +1,39 @@
+diff --git a/engine/common/mod_bmodel.c b/engine/common/mod_bmodel.c
+--- a/engine/common/mod_bmodel.c
++++ b/engine/common/mod_bmodel.c
+@@ -1915,6 +1915,15 @@
+ 	return &mod->vertexes[lindex > 0 ? mod->edges16[lindex].v[0] : mod->edges16[-lindex].v[1]];
+ }
+ 
++#if XASH_LAZY_FACE_BEVELS
++// tanmatsu: the pool of the world being loaded. Its inline models (*1,
++// *2: doors, trains) have no pool of their own (Mod_SetupSubmodels) and
++// are freed with the world, so their bevels go in the world's pool. A
++// bevel for one of them asked for a pool of NULL (Blue Shift's ba_tram1,
++// its tram, build 54).
++static poolhandle_t mod_world_pool;
++#endif
++
+ mfacebevel_t *Mod_FaceBevel( model_t *mod, msurface_t *surf )
+ {
+ 	vec3_t		delta, edgevec;
+@@ -1930,7 +1939,7 @@
+ 	else contents = CONTENTS_SOLID;
+ 
+ 	int		size = sizeof( mfacebevel_t ) + surf->numedges * sizeof( mplane_t );
+-	byte		*facebevel = (byte *)Mem_Calloc( mod->mempool, size );
++	byte		*facebevel = (byte *)Mem_Calloc( mod->mempool ? mod->mempool : mod_world_pool, size );
+ 	mfacebevel_t	*fb = (mfacebevel_t *)facebevel;
+ 	facebevel += sizeof( mfacebevel_t );
+ 	fb->edges = (mplane_t *)facebevel;
+@@ -4434,6 +4443,10 @@
+ 		SetBits( flags, LUMP_SAVESTATS|LUMP_SILENT );
+ 	}
+ 	bmod->isworld = isworld;
++#if XASH_LAZY_FACE_BEVELS
++	if( isworld )
++		mod_world_pool = mod->mempool;
++#endif
+ 	bmod->isbsp30ext = FBitSet( flags, LUMP_BSP30EXT );
+ 	bmod->hulls32bit = bmod->version == QBSP2_VERSION || ( !isworld && world.version == QBSP2_VERSION );
+ 	fs_offset_t bspx_header_offset = Mod_FindBSPX( mod_base, bufferlen );
