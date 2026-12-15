@@ -1,0 +1,40 @@
+diff --git a/ref/soft/r_image.c b/ref/soft/r_image.c
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -520,6 +520,36 @@
+ 	}
+ #endif
+ 
++#if XASH_SOFT_HALF_SKY
++	// tanmatsu: a sky face at half its size, four texels averaged into one,
++	// in place in the picture's own buffer (each texel written lies at or
++	// before the ones still to read). Six 256x256 faces took 768 KB of the
++	// level's memory, and the last one found no room (Opposing Force's
++	// of4a2, build 53); in a 400x240 picture the sky fills few pixels per
++	// texel. The sky is sampled by tex->width and height (r_edge.c).
++	if( FBitSet( tex->flags, TF_SKYSIDE ) && pic->width >= 128 && pic->height >= 128
++		&& !( pic->width & 1 ) && !( pic->height & 1 ) && pic->depth <= 1
++		&& pic->width == tex->width && pic->height == tex->height )
++	{
++		const uint w = pic->width / 2, h = pic->height / 2;
++
++		for( uint y = 0; y < h; y++ )
++		{
++			for( uint x = 0; x < w; x++ )
++			{
++				const byte *a = buf + (( 2 * y ) * pic->width + 2 * x ) * 4;
++				const byte *b = a + pic->width * 4;
++				byte *o = buf + ( y * w + x ) * 4;
++
++				for( int c = 0; c < 4; c++ )
++					o[c] = ( a[c] + a[4 + c] + b[c] + b[4 + c] + 2 ) >> 2;
++			}
++		}
++		GL_SetTextureDimensions( tex, w, h, pic->depth );
++		data = buf;
++	}
++	else
++#endif
+ 	// NOTE: only single uncompressed textures can be resamples, no mips, no layers, no sides
+ 	if((( pic->width != tex->width ) || ( pic->height != tex->height )))
+ 		data = GL_ResampleTexture( buf, pic->width, pic->height, tex->width, tex->height, normalMap );

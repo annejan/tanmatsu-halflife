@@ -105,6 +105,9 @@ set(xash_defines
     XASH_STUDIO_ADOPT_BUFFER=1
     # ImageLib's pool in a heap of its own (patch 0041, port/hl_arenas.c).
     XASH_MEM_IMAGE_ARENA=1
+    # Sky faces at half size, 128x128: six take 192 KB, not 768 KB (patch
+    # 0044).
+    XASH_SOFT_HALF_SKY=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1
