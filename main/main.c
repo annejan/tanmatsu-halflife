@@ -360,16 +360,17 @@ static void heartbeat(void) {
         // made the DPI refresh late, a light-blue flash of the panel (the
         // fault of tanmatsu-fallout's heartbeat too). The dump of
         // hl_arenas.c still gives the free blocks when an allocation fails.
-        size_t level_free, level_least, sound_free, sound_least;
+        size_t level_free, level_least, sound_free, sound_least, image_free, image_least;
         hl_arena_stats(HL_ARENA_LEVEL, &level_free, &level_least);
         hl_arena_stats(HL_ARENA_SOUND, &sound_free, &sound_least);
+        hl_arena_stats(HL_ARENA_IMAGE, &image_free, &image_least);
         ESP_LOGI(TAG,
                  "alive: %.1f frames/s, %.1f shown, %lu replaced; internal %u free, PSRAM %u free; level heap %u "
-                 "free (least %u); sound heap %u free (least %u)",
+                 "free (least %u); sound heap %u free (least %u); image heap %u free (least %u)",
                  (frames - last_frames) / secs, (shown.presented - last_shown) / secs, (unsigned long)shown.replaced,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)level_free, (unsigned)level_least,
-                 (unsigned)sound_free, (unsigned)sound_least);
+                 (unsigned)sound_free, (unsigned)sound_least, (unsigned)image_free, (unsigned)image_least);
         hl_fastread_stats_t io;
         hl_fastread_stats(&io);
         ESP_LOGI(TAG, "reads: %lu calls (%lu bounced), %lu KB in %lu ms; sector cache %lu hits, %lu misses, %lu large",

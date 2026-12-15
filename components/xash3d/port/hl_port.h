@@ -44,8 +44,12 @@ void hl_change_game(const char* game) __attribute__((noreturn));
 // memory than the badge uses; a peak above the size goes to the main heap.
 #define HL_ARENA_LEVEL     1
 #define HL_ARENA_SOUND     2
-#define HL_LEVEL_HEAP_SIZE (11 * 1024 * 1024)
+#define HL_ARENA_IMAGE     3
+// The image heap (patch 0041) takes ImageLib's decoded pictures out of the
+// level heap, so the level heap gives up what it held of them.
+#define HL_LEVEL_HEAP_SIZE (10 * 1024 * 1024)
 #define HL_SOUND_HEAP_SIZE (2 * 1024 * 1024)
+#define HL_IMAGE_HEAP_SIZE (1024 * 1024)
 // For the heartbeat: free bytes, largest free block and the fewest free
 // bytes since the arena was made (all 0 before its first use).
 void hl_arena_stats(int arena, size_t* free_bytes, size_t* least_free);

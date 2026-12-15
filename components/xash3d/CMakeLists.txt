@@ -103,6 +103,8 @@ set(xash_defines
     # A studio model keeps its file buffer as its data instead of a copy,
     # so its load needs its size once, not twice (patch 0040).
     XASH_STUDIO_ADOPT_BUFFER=1
+    # ImageLib's pool in a heap of its own (patch 0041, port/hl_arenas.c).
+    XASH_MEM_IMAGE_ARENA=1
     # World textures as 8-bit indexes, each mip level with 256 colours or
     # fewer (patch 0021): 0.6 MB less at c2a5 on the host, same pictures.
     XASH_SOFT_INDEXED_WORLD=1

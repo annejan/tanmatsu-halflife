@@ -11,6 +11,9 @@
 //   largest free block was too small for c0a0c's lighting (builds 9, 13).
 // - The sound heap holds the sound cache, which frees and loads sounds of
 //   up to 823 KB during play, and the other files read whole.
+// - The image heap holds ImageLib's pool: pictures decoded on their way to
+//   the renderer, a sky face 256 KB of RGBA, freed when the renderer has
+//   its copy (patch 0041).
 //
 // Each heap is made at its first allocation. When one is full, zone.c uses
 // the main heap instead.
@@ -29,8 +32,8 @@
 
 static const char* TAG = "halflife";
 
-// zone.c's MEM_ARENA_LEVEL and MEM_ARENA_SOUND
-#define ARENAS 3
+// zone.c's MEM_ARENA_LEVEL, MEM_ARENA_SOUND and MEM_ARENA_IMAGE
+#define ARENAS 4
 
 // The level heap starts with a slot for the client's entity array
 // (cl_game.c, CL_InitEdicts: 900 cl_entity_t, 1490425 bytes with zone.c's
@@ -53,6 +56,7 @@ typedef struct {
 static arena_t arenas[ARENAS] = {
     [HL_ARENA_LEVEL] = {.name = "level heap", .size = HL_LEVEL_HEAP_SIZE, .slot_size = EDICTS_SLOT_SIZE},
     [HL_ARENA_SOUND] = {.name = "sound heap", .size = HL_SOUND_HEAP_SIZE},
+    [HL_ARENA_IMAGE] = {.name = "image heap", .size = HL_IMAGE_HEAP_SIZE},
 };
 
 static arena_t* arena_get(int index) {
