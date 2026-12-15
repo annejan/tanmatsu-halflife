@@ -806,7 +806,7 @@ across runs even though the frame time is noisy (monsters move).
 - Build 46 (patch 0037, `XASH_POOLCHAIN_MIN=512`): room for 512 pools at
   the first pool, doubled when full.
 
-### Builds 47 to 54 (2026-12-15): Opposing Force plays three levels
+### Builds 47 to 55 (2026-12-15): Opposing Force and Blue Shift play three levels each
 
 Unattended runs of of1a1, of4a2 and of3a4 (joystick.cfg script), one
 claim per run, the app removed from AppFS after each.
@@ -832,6 +832,11 @@ claim per run, the app removed from AppFS after each.
 - The sky at half size is not yet checked by eye: no PC screenshot showed
   the sky. Question for the human: does the sky of c1a0 or of1a1 look
   right?
+- Blue Shift, build 54: ba_tram1 stopped after its load with
+  `_Mem_Alloc: pool == NULL` (mod_bmodel.c:1933): patch 0030's lazy face
+  bevels used the model's pool, and inline models (*1: the tram) have
+  none. Build 55 (patch 0045) uses the world's pool for them: ba_tram1
+  11 to 13 fps, ba_power1 9 fps, ba_canal1 8 to 11 fps, clean quit.
 - Free memory after of1a1's load (build 54): main 1.36 MB, level 285 KB,
   sound 598 KB, image 767 KB. The level heap's least was 1232 bytes during
   of4a2: it is still the tightest.
