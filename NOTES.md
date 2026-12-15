@@ -781,6 +781,14 @@ across runs even though the frame time is noisy (monsters move).
 
 ## Lessons for the skill
 
+- tpk_crashlog's `__wrap_esp_panic_handler` (port-kit
+  `components/tpk_crashlog/src/tpk_crashlog.c:67`, ae58c7b) has no
+  `IRAM_ATTR`, and it calls `memset`, `strlcpy` and `clear_app_slot` from
+  flash. A panic from a bad flash cache line then panics again ("Panic
+  handler entered multiple times") and skips the loop guard. Found by
+  tanmatsu-gta from the code, not tested; Half-Life's crash records all
+  worked (load faults, not cache faults). Port-kit is shared: the fix waits
+  for the human. Belongs: diagnostics.md.
 - A game library under a licence that does not go with the GPL can leave
   the app as an overlay on the SD card: the hlsdk server and client
   needed only libc, libm and the C++ runtime from the app (nm -u on the
