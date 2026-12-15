@@ -778,6 +778,25 @@ across runs even though the frame time is noisy (monsters move).
   skins recoloured in place. PC: of1a1 30.95 to 25.64 MB. c1a0 with a
   pistol: same skin as before, the draw animation a frame or two behind
   (the first draw reads the file).
+- Build 44 on the badge: of1a1 loads ("level loaded at 6.62 sec"), then
+  "_Mem_Alloc: out of memory (alloc size 52.71 Kb at io.c:53)" two seconds
+  later, a sound file. Free then: main PSRAM 916 KB, level heap 360 KB,
+  sound heap 587 KB, none in a piece of 52 KB. A clean exit to the launcher
+  this time. Live: level heap 9.3 MB (world texture indexes 1.4 MB at
+  r_image.c:175, sprite frames 1.0 MB at r_image.c:83, the map's lumps),
+  main heap 8.1 MB (3.6 MB outside the zone: panel framebuffers, pictures,
+  the overlay area; the surface cache 1.08 MB; server edicts 737 KB; temp
+  entities 512 KB). The PC heap tracer finds no big allocation in the
+  game code.
+- Build 45 (patch 0036, `XASH_SOFT_LAZY_SPRITES`): the frames of Half-Life
+  sprites, the same way. The engine's sprite loader passes each frame's
+  offset in the file (`GL_LoadTextureLazy`, new at the end of
+  `ref_interface_t`); the renderer reads the header, installs the palette
+  as `Mod_SpriteLoadTextures` does, and reads the frame. Hooks in
+  `GL_Bind`, `R_TexturePixels` and `R_DrawStretchPic`. of1a1 loads 218
+  sprite frames (1.58 MB), 46 of them HUD (973 KB: nine 64 KB night-vision
+  frames, a CTF HUD). PC: of1a1 25.64 to 23.95 MB; the Half-Life HUD
+  draws the same pixels as without it.
 
 ## Lessons for the skill
 
