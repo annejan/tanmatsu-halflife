@@ -65,6 +65,13 @@ void hl_arena_stats(int arena, size_t* free_bytes, size_t* least_free);
 void hl_frame_done(void);
 void hl_vid_stop(uint32_t timeout_ms);  // before the restart to the launcher
 
+// Music decoded ahead on core 1 (port/hl_codecs.c): frames decoded by its
+// task and by the engine; no more reads before the restart.
+void hl_music_stats(uint32_t* task_frames, uint32_t* engine_frames);
+void hl_music_stop(uint32_t timeout_ms);
+// Times the codec ran past the mixer (port/hl_sound.c), and for how long.
+void hl_sound_stats(uint32_t* gap_count, uint32_t* gap_ms);
+
 // Faster SD reads (port/hl_fastread.c): start the sector cache after the
 // card is mounted; counters for the heartbeat.
 typedef struct {

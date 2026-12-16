@@ -28,6 +28,11 @@ static SemaphoreHandle_t lock;  // recursive: the mixer takes it twice
 static volatile bool     active;
 static volatile bool     running;
 
+// How far the mixer is ahead of the codec, in frames. Below 0 the codec has
+// played ring contents that the mixer has not renewed: a gap.
+static int      frames_ahead;
+static uint32_t gaps, gap_frames;
+
 // tpk_audio's task
 static void fill(int16_t* out, int frames) {
     xSemaphoreTakeRecursive(lock, portMAX_DELAY);
@@ -57,7 +62,17 @@ static void fill(int16_t* out, int frames) {
         }
     }
     snd.samplepos = pos;
+    if (frames_ahead < frames) {
+        gaps       += frames_ahead >= 0;
+        gap_frames += frames_ahead > 0 ? frames - frames_ahead : frames;
+    }
+    frames_ahead = frames_ahead < frames ? -1 : frames_ahead - frames;
     xSemaphoreGiveRecursive(lock);
+}
+
+void hl_sound_stats(uint32_t* gap_count, uint32_t* gap_ms) {
+    *gap_count = gaps;
+    *gap_ms    = (uint32_t)((uint64_t)gap_frames * 1000 / HL_SOUND_RATE);
 }
 
 qboolean SNDDMA_Init(void) {
@@ -100,6 +115,9 @@ void SNDDMA_BeginPainting(void) {
 
 void SNDDMA_Submit(void) {
     if (lock) {
+        // soundtime is the play position at the start of this mix, and the
+        // codec's task cannot move on while the mixer holds the lock.
+        frames_ahead = snd.paintedtime - snd.soundtime;
         xSemaphoreGiveRecursive(lock);
     }
 }

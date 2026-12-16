@@ -232,6 +232,7 @@ set(port_srcs
     port/hl_sound.c
     port/hl_voice.c
     port/hl_codecs.c
+    port/hl_fsfile.c
     port/hl_libc.c
     port/hl_net.c
     port/hl_cwd.c
@@ -262,6 +263,14 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")
 set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-Os;-Wno-error=incompatible-pointer-types")
+# The files that take the most time in play at -O2 (build 63 profiles of
+# ba_canal1 and c2a1): mixing, network messages, collision, physics.
+set(engine_hot_files client/sound/s_mix.c client/sound/s_dsp.c common/net_encode.c common/net_buffer.c
+    common/pm_trace.c common/pm_surface.c common/mod_bmodel.c common/world.c server/sv_world.c server/sv_phys.c
+    server/sv_pmove.c server/sv_frame.c server/sv_move.c client/dll_int/cl_pmove.c client/cl_frame.c)
+list(TRANSFORM engine_hot_files PREPEND ${X}/engine/)
+set_source_files_properties(${engine_hot_files} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-O2")
+set_source_files_properties(port/hl_codecs.c PROPERTIES COMPILE_OPTIONS "-O2;-Wno-error=incompatible-pointer-types")
 set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIONS
     "XASH_BUILD_COMMIT=\"${XASH_COMMIT}\";XASH_BUILD_BRANCH=\"tanmatsu\";XASH_BUILD_COMMIT_DATE=\"${XASH_COMMIT_DATE}\"")
 
@@ -324,8 +333,10 @@ set(ref_c_opts ${upstream_c_opts} -Os)
 list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
 # The renderer's hot files at -O2, the rest at -Os: span, edge, polygon
 # and model drawing were 35% of play in c2a1 (build 29 profile).
-set(ref_hot_files r_scan.c r_triapi.c r_trialias.c r_aclip.c r_rast.c r_polyse.c r_edge.c r_bsp.c r_studio.c)
+set(ref_hot_files r_scan.c r_triapi.c r_trialias.c r_aclip.c r_rast.c r_polyse.c r_edge.c r_bsp.c r_studio.c
+    r_surf.c r_draw.c r_misc.c)
 list(TRANSFORM ref_hot_files PREPEND ${X}/ref/soft/)
+list(APPEND ref_hot_files ${X}/ref/common/ref_light.c ${X}/ref/common/ref_math.c)
 set(ref_port_srcs ${CMAKE_CURRENT_LIST_DIR}/port/hl_spans.c)
 set_source_files_properties(${ref_hot_files} ${ref_port_srcs} PROPERTIES COMPILE_OPTIONS "-O2")
 xash_static_lib(ref_soft

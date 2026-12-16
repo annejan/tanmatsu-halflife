@@ -95,6 +95,7 @@ void hl_leave(void) {
     }
     tpk_sdlog_flush();
     tpk_audio_stop();
+    hl_music_stop(500);
     hl_vid_stop(500);
     if (!tpk_display_present_wait_ms(500)) {
         ESP_LOGW(TAG, "The last picture did not finish in 500 ms");
@@ -316,6 +317,7 @@ void hl_change_game(const char* game) {
     tpk_crashlog_pause(true);
     tpk_sdlog_flush();
     tpk_audio_stop();
+    hl_music_stop(500);
     hl_vid_stop(500);
     tpk_display_present_wait_ms(500);
     if (badge_hid_deinit() == ESP_OK) {
@@ -383,6 +385,12 @@ static void heartbeat(void) {
         ESP_LOGI(TAG, "opens: %lu in %lu ms; stats: %lu in %lu ms, %lu answered from the missing-path cache",
                  (unsigned long)op.open_calls, (unsigned long)op.open_ms, (unsigned long)op.stat_calls,
                  (unsigned long)op.stat_ms, (unsigned long)op.stat_cached);
+        uint32_t music_task, music_engine, gap_count, gap_ms;
+        hl_music_stats(&music_task, &music_engine);
+        hl_sound_stats(&gap_count, &gap_ms);
+        ESP_LOGI(TAG, "sound: %lu gaps, %lu ms; music frames: %lu by its task, %lu by the engine",
+                 (unsigned long)gap_count, (unsigned long)gap_ms, (unsigned long)music_task,
+                 (unsigned long)music_engine);
 #if !CONFIG_LOG_DEFAULT_LEVEL_NONE
         refresh_watch_log();
 #endif
