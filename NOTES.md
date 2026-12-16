@@ -1006,6 +1006,9 @@ claim per run, the app removed from AppFS after each.
   weapons drawn, two saves about 4 minutes in, of1a2, save, of1a3, save,
   load, clean quit. The old build's stop was not reproduced first, so the
   proof is the human's next play of the same level.
+- The human played that build by hand: new game in Opposing Force with WASD
+  and E at once, past the place of the stop, save and load all fine; the
+  Half-Life keys after "Use defaults" tested too. Released as 0.1.2.
 - `changelevel2` from a script leaves the player outside the level: every
   entity is then "visible", over the limit of 128 ("Too many entities in
   visible packet list"), and the game runs at 4 fps. The human's log has
