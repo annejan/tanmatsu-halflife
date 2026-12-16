@@ -929,6 +929,11 @@ claim per run, the app removed from AppFS after each.
   build 58), and that the "blinks are gone" of build 58 held for Half-Life's
   small levels only.
 - Speed: of1a1 9 to 12.5 fps, of4a2 11 to 15 fps.
+- Blue Shift (unattended, build 60, about 100 s: ba_tram1, save, load,
+  ba_canal1): 0 late refreshes, clean quit; ba_tram1 12 to 14 fps (20 in the
+  last window after the load), ba_canal1 7 to 12 fps.
+- Still to do before a release: the release build on the badge, played by the
+  human.
 
 ## Lessons for the skill
 
