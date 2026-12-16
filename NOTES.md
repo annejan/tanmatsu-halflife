@@ -935,6 +935,24 @@ claim per run, the app removed from AppFS after each.
 - Still to do before a release: the release build on the badge, played by the
   human.
 
+### 0.1.1 test build (2026-12-16)
+
+- `master` pushed up to 2bd672a with the human's yes; CI passes.
+- Local release build of 2bd672a (halflife.bin sha256 c2d105b1..., 1698704
+  bytes) and its three .ovl files put in `/sd/apps/com.annejan.halflife/` in
+  place of 0.1.0, and the app installed in AppFS. `metadata.json` still says
+  0.1.0. The 0.1.0 files from the card are kept in
+  `build/release-0.1.0/from-card/` (not committed).
+- Silent unattended start of the release build: Opposing Force of1a1, save,
+  load, save, clean quit. No console in a release build, so no check for
+  late refreshes and no frame rate. Half-Life and Blue Shift were not started.
+- The unattended scripts of earlier builds set `volume` and `MP3Volume` to
+  0.15, and the engine saved that in the config.cfg of all three games. The
+  human's own values are not known. Next scripts: restore config.cfg after
+  the run, as done this time.
+- Next: the human plays it; then version 0.1.1 in metadata.json, the tag, the
+  CI build on the badge and the app repository pull request.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
