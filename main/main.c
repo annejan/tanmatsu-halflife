@@ -38,6 +38,7 @@
 #include "nvs_flash.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
+#include "refresh_watch.h"
 #include "tpk_display.h"
 #include "tpk_sdlog.h"
 
@@ -382,6 +383,9 @@ static void heartbeat(void) {
         ESP_LOGI(TAG, "opens: %lu in %lu ms; stats: %lu in %lu ms, %lu answered from the missing-path cache",
                  (unsigned long)op.open_calls, (unsigned long)op.open_ms, (unsigned long)op.stat_calls,
                  (unsigned long)op.stat_ms, (unsigned long)op.stat_cached);
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+        refresh_watch_log();
+#endif
         last_frames = frames;
         last_shown  = shown.presented;
         last_us     = now;
@@ -461,6 +465,19 @@ void app_main(void) {
         }
         hl_leave();
     }
+
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+    // Debug builds: the speaker's volume for a quiet test, 0-100.
+    FILE* quiet = fopen(DATA_DIR "/volume.txt", "r");
+    if (quiet != NULL) {
+        int percent = 0;
+        if (fscanf(quiet, "%d", &percent) == 1) {
+            tpk_audio_set_volume(percent);
+            ESP_LOGI(TAG, "Speaker volume %d from volume.txt", percent);
+        }
+        fclose(quiet);
+    }
+#endif
 
     game_folder = choose_game();
     tpk_crashlog_watch();
