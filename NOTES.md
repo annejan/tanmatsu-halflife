@@ -887,7 +887,33 @@ claim per run, the app removed from AppFS after each.
   release without extras.pk3 (it is Xash3D FWGS's own file, not game data);
   the licence route (game code as .ovl assets under LicenseRef-HLSDK) is fine.
 
+### Build 58 (2026-12-16): are the light-blue blinks gone?
+
+- Debug builds time every refresh restart of the panel (`main/refresh_watch.c`,
+  a linker wrap of `dw_gdma_channel_enable_ctrl`). One refresh is 16677 us, of
+  which 944 us are blank; a restart more than 900 us late counts as a blink
+  and is logged with the task, pc and ra that kept interrupts off.
+- Unattended run on the badge, 97 s: c1a0 loaded and played, save, load, c2a1
+  loaded and played. 5660 refreshes, 0 more than 300 us late, longest
+  16761 us, 0 blinks. So the heartbeat fix of build 37 holds in this run; no
+  human report of a blink since then.
+- Limits: the watch has not been tested on a blink made on purpose. It does
+  not see a refresh that starts on time and then starves on PSRAM (the driver
+  prints "underrun happens" on the console; the run's console filter did not
+  include that text). Level changes, Opposing Force and Blue Shift not run.
+- Speed in the same run: c1a0 11 to 16 fps, c2a1 7 to 12 fps.
+- The speaker starts at 100 % (`tpk_audio.c`, `volume = 100`), not at 50 % as
+  assumed before. Debug builds read `/sd/halflife/volume.txt` (0-100).
+
 ## Lessons for the skill
+
+- Blinks can be counted with no camera: wrap `dw_gdma_channel_enable_ctrl()`
+  with the linker and time the calls; the DPI driver makes one for each
+  refresh below chip revision 3 (`esp_lcd_panel_dpi.c:102`). In the interrupt,
+  the first word of `pxCurrentTCBs[core]` points at the saved registers, so a
+  late refresh names its culprit. Source: tanmatsu-halflife
+  `main/refresh_watch.c` (a86ecaa). Badge: yes, no blink seen yet. Belongs:
+  diagnostics.md.
 
 - A folder `/sd/apps/<slug>/` without `metadata.json` hides the app with
   that slug in AppFS: the launcher lists the folders first and then skips
