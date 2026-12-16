@@ -950,8 +950,11 @@ claim per run, the app removed from AppFS after each.
   0.15, and the engine saved that in the config.cfg of all three games. The
   human's own values are not known. Next scripts: restore config.cfg after
   the run, as done this time.
-- Next: the human plays it; then version 0.1.1 in metadata.json, the tag, the
-  CI build on the badge and the app repository pull request.
+- Version 0.1.1 (revision 2) tagged on the human's word before a play-through
+  by hand: asked whether to publish now or after they had played, they
+  answered "yes", after "push and tag all of it" through the broker.
+- Next: the CI build on the badge, the human plays it, then the app
+  repository pull request (ask first).
 
 ## Lessons for the skill
 
