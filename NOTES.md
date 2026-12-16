@@ -1026,6 +1026,34 @@ claim per run, the app removed from AppFS after each.
 - App repository pull request #320 (branch halflife-0.1.2 of the fork), 0.1.0
   to 0.1.2, revision 3.
 
+### Build 63 (2026-12-16): flickering lamps, wall pictures and fades
+
+- Profile of build 62 (debug build, unattended, 60 s each). `ba_canal1`:
+  `R_DrawSurfaceBlockIdx_mip0` 12.9 %, a full-screen fade 6 to 7 %, the rest
+  spread over many small functions. `c2a1`: nothing above 5.2 %.
+- Counted on the PC at 400x240 with the 1 MB cache: the walls of a flickering
+  lamp were drawn again one frame after each light change, with the same light.
+  Skipping that saves about a third of the drawn wall pixels in `ba_canal1`
+  and about 45 % in `of1a1` (patch 0050).
+- That second drawing had hidden an upstream fault: a wall was not redrawn
+  when an old bullet hole was taken off it. Patch 0050 fixes it.
+- Wall pictures use a lit palette of 16 KB in internal RAM (0051); screen fades
+  use a table of 1024 blends (0052).
+- PC check, old and new drawing side by side: 0 different pixels in eleven levels
+  of the three games. `of4a2` ran but drew too few walls to print a count.
+- Badge, same script as build 62, one run each, 0 late refreshes:
+
+  | Level | Standing still | Turning |
+  |---|---|---|
+  | ba_canal1 | 8.5 to 9.9 fps | 11.1 to 12.0 fps |
+  | of1a1, 200 and 400 frames | 16 to 15 s | 24 to 21 s |
+  | c2a1 | 10.8 to 10.7 fps | 14.6 to 14.7 fps |
+
+  `c2a1` has no flickering lamps in view and gains nothing.
+- The profile of `ba_canal1` is flat now: the biggest part is 7 %. What is
+  left to try is moving whole jobs (sound mixing) to core 1.
+- Not yet: save and load, and a play by the human, with this build.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1218,3 +1246,6 @@ claim per run, the app removed from AppFS after each.
 - An unattended save right after a load passes where a player's save fails: the heap still has its big block. Give every buffer that is allocated whole in play its measured size (print the used bytes on the PC for every level), not a round guess. Source: tanmatsu-halflife SAVE_HEAPSIZE, 1 MB for at most 247 KB. Badge: yes. Belongs: port-game `storage-memory.md`.
 
 - GitHub Actions that pull from Docker Hub (`container: espressif/idf`, fsfe/reuse-action) stop when Docker Hub refuses the runners. `container: mirror.gcr.io/espressif/idf:<version>` gives the same digest without a login, and `pipx run reuse==<version> lint` needs no image. Source: tanmatsu-halflife .github/workflows/build.yml (957f568). Badge: no. Belongs: port-game `release.md`.
+
+- Count renderer work on the PC at the badge's own picture size and cache size (SDL's `video.cfg` can override `-width` and `-height`): at 1024x768 the wall cache seemed to overflow in every frame, at 400x240 it did not. Source: tanmatsu-halflife NOTES, build 63. Badge: no. Belongs: port-game `diagnostics.md`, "Test on the host first".
+- A lit palette (light levels by 256 colours, filled at first use, in internal RAM) replaces the palette and colormap reads of a Quake-family wall drawer with one read: 23 to 14 instructions a texel, same pixels. Source: tanmatsu-halflife patch 0051. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
