@@ -953,8 +953,13 @@ claim per run, the app removed from AppFS after each.
 - Version 0.1.1 (revision 2) tagged on the human's word before a play-through
   by hand: asked whether to publish now or after they had played, they
   answered "yes", after "push and tag all of it" through the broker.
-- Next: the CI build on the badge, the human plays it, then the app
-  repository pull request (ask first).
+- Released: tag v0.1.1 (dd04d38), CI passes, GitHub release with the app, the
+  three .ovl files and com.annejan.halflife.zip.
+- The CI build is on the badge: every file compared byte for byte in
+  `/sd/apps/com.annejan.halflife/`, and installed in AppFS (revision 2).
+  Silent unattended Blue Shift run: ba_tram1, save, load, save, clean quit.
+- Next: the human plays the CI build, then the app repository pull request
+  (ask first; upstream still has 0.1.0, revision 1).
 
 ## Lessons for the skill
 
