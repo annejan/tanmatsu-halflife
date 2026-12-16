@@ -1,0 +1,42 @@
+Forget the decals of a level that stays in memory
+
+Loading a save of the level that is being played keeps the level's model.
+R_ClearDecals empties the pool of decals, but the surfaces still pointed into
+it. The next decal that got such a slot was linked to itself, and
+R_DrawSurfaceDecals never reached the end of the surface's list: the game
+stood still. R_NewMap already clears the leafs' efrags for the same reason.
+
+On the PC four levels of the three games hung at the first or second load
+after shooting at the walls; with this change 24 of 24 loads pass.
+
+--- a/ref/soft/r_main.c
++++ b/ref/soft/r_main.c
+@@ -1282,6 +1282,28 @@
+ 	for( int i = 0; i < world->numleafs; i++ )
+ 		world->leafs[i + 1].efrags = NULL;
+ 
++	// the same for decals: R_ClearDecals emptied the pool, and a surface that
++	// still points into it ends up with a list that never ends
++	for( int i = 1; i < gp_cl->nummodels; i++ )
++	{
++		model_t *mod = gp_cl->models[i];
++
++		// inline models share the surfaces of the world
++		if( !mod || mod->type != mod_brush || !mod->surfaces || ( mod != world && mod->surfaces == world->surfaces ))
++			continue;
++
++		for( int j = 0; j < mod->numsurfaces; j++ )
++		{
++			if( !mod->surfaces[j].pdecals )
++				continue;
++
++			mod->surfaces[j].pdecals = NULL;
++#if XASH_SOFT_STYLE_ONCE
++			R_SurfaceCacheOutdated( &mod->surfaces[j] ); // drawn with its decals
++#endif
++		}
++	}
++
+ 	tr.sample_size = gEngfuncs.Mod_SampleSizeForFace( &world->surfaces[0] );
+ 
+ 	for( int i = 1; i < world->numsurfaces; i++ )
