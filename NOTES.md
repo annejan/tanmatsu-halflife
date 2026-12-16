@@ -916,6 +916,20 @@ claim per run, the app removed from AppFS after each.
   15.0 fps, c2a1 9.5 to 10.5 fps. The frame rate differs from run to run
   (monsters move), so about 8 to 10 %, not exact. Clean quit, 0 late refreshes.
 
+### Build 60 (2026-12-16): the blinks at big level loads
+
+- Build 59 with Opposing Force (unattended, about 100 s: of1a1, save, load,
+  of4a2) had 6 late refreshes of 18 to 32 ms, two at each level load. The
+  watch named `heap_caps_walk`: `dump_arena` in `port/hl_arenas.c`, our list
+  of what fills the level heap (build 33), walks the main PSRAM heap with
+  interrupts off. Version 0.1.0 has it too: its log is off, the walk is not.
+- Build 60 makes the dump a build option (`HL_ARENA_DUMP`), off. The same run:
+  0 late refreshes, longest 16771 us, clean quit.
+- This also shows that the watch catches a real late refresh (open since
+  build 58), and that the "blinks are gone" of build 58 held for Half-Life's
+  small levels only.
+- Speed: of1a1 9 to 12.5 fps, of4a2 11 to 15 fps.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -931,8 +945,12 @@ claim per run, the app removed from AppFS after each.
   refresh below chip revision 3 (`esp_lcd_panel_dpi.c:102`). In the interrupt,
   the first word of `pxCurrentTCBs[core]` points at the saved registers, so a
   late refresh names its culprit. Source: tanmatsu-halflife
-  `main/refresh_watch.c` (a86ecaa). Badge: yes, no blink seen yet. Belongs:
-  diagnostics.md.
+  `main/refresh_watch.c` (a86ecaa). Badge: yes, it named `heap_caps_walk` over
+  PSRAM (18 to 32 ms, build 59). Belongs: diagnostics.md.
+- Diagnostics that walk a heap (`heap_caps_walk`,
+  `heap_caps_get_largest_free_block`) still run in a release build whose log is
+  off: compile them out. Source: `port/hl_arenas.c` (4bd2b15). Badge: yes.
+  Belongs: symptoms/5-picture.md.
 
 - A folder `/sd/apps/<slug>/` without `metadata.json` hides the app with
   that slug in AppFS: the launcher lists the folders first and then skips
