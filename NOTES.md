@@ -983,7 +983,11 @@ claim per run, the app removed from AppFS after each.
   BACKSLASH in config.cfg. PC: bound in all three games and still there after
   a restart. The menu's own "Use defaults" has the same fix, not tried yet.
   A player who chose "Use defaults" in 0.1.1 must choose it once more.
-- The human, after playing 0.1.1 past the HEV suit: "This was fun !!".
+- The human, after playing 0.1.1 past the HEV suit: "This was fun !!", and
+  asked about blinks and wrong walls: "it all played perfectly".
+- Plan, with the human's yes: the 0.1.2 build on the badge, the human checks
+  the keys, then tag v0.1.2 and the app repository pull request (0.1.0 to
+  0.1.2, revision 3).
 - The game's own default volume is 0.7 (the tests left 0.15).
 
 ## Lessons for the skill
