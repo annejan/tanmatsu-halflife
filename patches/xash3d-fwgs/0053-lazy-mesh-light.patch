@@ -1,0 +1,173 @@
+Light a model's points only when they are drawn
+
+R_StudioDrawNormalMesh lit each point of a model and worked out its texture
+coordinates before the triangle drawer threw away the triangles that look away
+from the camera or are outside the view. Only 13 to 26 % of the points in
+eight levels are ever used. Opaque models now set up the points first and light
+them when a triangle is drawn. TriTexCoord2f skips fmodf in the usual range.
+The pixels and the depth are the same.
+
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -1142,6 +1142,9 @@
+ 
+ void R_RenderTriangle( finalvert_t *fv1, finalvert_t *fv2, finalvert_t *fv3 );
+ void R_SetupFinalVert( finalvert_t *fv, float x, float y, float z, int light, int s, int t );
++#if XASH_SOFT_LAZY_MESH
++void TriVertexAttributes( finalvert_t *fv );
++#endif
+ void RotatedBBox( vec3_t mins, vec3_t maxs, vec3_t angles, vec3_t tmins, vec3_t tmaxs );
+ int R_BmodelCheckBBox( float *minmaxs );
+ int CL_FxBlend( cl_entity_t *e );
+--- a/ref/soft/r_studio.c
++++ b/ref/soft/r_studio.c
+@@ -1671,6 +1671,97 @@
+ 	return 0;
+ }
+ 
++#if XASH_SOFT_LAZY_MESH
++typedef struct
++{
++	finalvert_t fv;
++	short       *cmd;       // NULL when fv has its light and texture coordinates
++} meshvert_t;
++
++/*
++===============
++R_StudioMeshTriangle
++
++draw a triangle; light its points first, if it can be seen
++===============
++*/
++static void R_StudioMeshTriangle( meshvert_t *a, meshvert_t *b, meshvert_t *c, vec3_t *pstudionorms, float s, float t )
++{
++	meshvert_t *points[3] = { a, b, c };
++
++	if( a->fv.flags & b->fv.flags & c->fv.flags )
++		return;
++
++	// the test of R_DrawTriangle
++	if( !( a->fv.flags | b->fv.flags | c->fv.flags )
++	    && ( a->fv.u - c->fv.u ) * ( a->fv.v - b->fv.v ) - ( a->fv.u - b->fv.u ) * ( a->fv.v - c->fv.v ) >= 0 )
++		return;
++
++	for( int i = 0; i < 3; i++ )
++	{
++		short *cmd = points[i]->cmd;
++
++		if( !cmd )
++			continue;
++		R_StudioSetColorBegin( cmd, pstudionorms );
++		TriTexCoord2f( cmd[2] * s, cmd[3] * t );
++		TriVertexAttributes( &points[i]->fv );
++		points[i]->cmd = NULL;
++	}
++
++	R_RenderTriangle( &a->fv, &b->fv, &c->fv );
++}
++
++/*
++===============
++R_StudioDrawLazyMesh
++
++R_StudioDrawNormalMesh for opaque models: most triangles look away from the
++camera, and their points need no light
++===============
++*/
++static void R_StudioDrawLazyMesh( short *ptricmds, vec3_t *pstudionorms, float s, float t )
++{
++	short *last = NULL;
++	int   i;
++
++	while(( i = *( ptricmds++ )))
++	{
++		meshvert_t     v[3];
++		const qboolean fan = i < 0;
++		const int      count = abs( i );
++
++		for( int j = 0; j < count; j++, ptricmds += 4 )
++		{
++			const float *org = g_studio.verts[ptricmds[0]];
++			meshvert_t  *to = &v[fan ? Q_min( j, 2 ) : j % 3];
++
++			R_SetupFinalVert( &to->fv, org[0], org[1], org[2], 0, 0, 0 );
++			to->cmd = last = ptricmds;
++
++			if( j < 2 )
++				continue;
++
++			// the order of the points as in TriVertex3f
++			if( fan || !( j & 1 ))
++				R_StudioMeshTriangle( &v[0], &v[1], &v[2], pstudionorms, s, t );
++			else
++				R_StudioMeshTriangle( &v[2], &v[1], &v[0], pstudionorms, s, t );
++
++			if( fan )
++				v[1] = v[2];
++		}
++	}
++
++	// leave TriAPI with the light and texture coordinates of the last point
++	if( last )
++	{
++		R_StudioSetColorBegin( last, pstudionorms );
++		TriTexCoord2f( last[2] * s, last[3] * t );
++	}
++}
++#endif
++
+ /*
+ ===============
+ R_StudioDrawNormalMesh
+@@ -1948,6 +2039,10 @@
+ 				R_StudioDrawChromeMesh( ptricmds, pstudionorms, s, t, shellscale );
+ 			else if( FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ))
+ 				R_StudioDrawFloatMesh( ptricmds, pstudionorms );
++#if XASH_SOFT_LAZY_MESH
++			else if( !vid.is2d && vid.rendermode == kRenderNormal )
++				R_StudioDrawLazyMesh( ptricmds, pstudionorms, s, t );
++#endif
+ 			else
+ 				R_StudioDrawNormalMesh( ptricmds, pstudionorms, s, t );
+ 		}
+--- a/ref/soft/r_triapi.c
++++ b/ref/soft/r_triapi.c
+@@ -189,6 +189,15 @@
+ #else
+ 	double u1 = 0, v1 = 0;
+ #endif
++#if XASH_SOFT_LAZY_MESH
++	// nothing to wrap in the usual range
++	if( u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f )
++	{
++		s = r_affinetridesc.skinwidth * bound( 0.01f, u, 0.99f );
++		t = r_affinetridesc.skinheight * bound( 0.01f, v, 0.99f );
++		return;
++	}
++#endif
+ 	u = fmodf( u, 10 );
+ 	v = fmodf( v, 10 );
+ 	if( u < 1000 && u > -1000 )
+@@ -215,6 +224,22 @@
+ #endif
+ }
+ 
++#if XASH_SOFT_LAZY_MESH
++/*
++=============
++TriVertexAttributes
++
++give a point the current light and texture coordinates
++=============
++*/
++void TriVertexAttributes( finalvert_t *fv )
++{
++	fv->l = light << 8;
++	fv->s = s << 16;
++	fv->t = t << 16;
++}
++#endif
++
+ /*
+ =============
+ TriVertex3fv

@@ -141,6 +141,9 @@ set(xash_defines
     "XASH_SOFT_FAST_BSS=__attribute__((section(\".noinit.hl_fast\")))"
     # Screen fades through a table (patch 0052): 5 to 7% of ba_canal1.
     XASH_SOFT_FLAT_FILL=1
+    # A model's points are lit only when a triangle that uses them is drawn
+    # (patch 0053): models are 28% of play in c2a1 (build 64 profile).
+    XASH_SOFT_LAZY_MESH=1
     XASH_LAZY_FACE_BEVELS=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
