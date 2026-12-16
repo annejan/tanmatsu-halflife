@@ -1092,6 +1092,26 @@ claim per run, the app removed from AppFS after each.
   the PC: the game data lacks the file.
 - Not yet: a play by the human, and how the music sounds to a person.
 
+### Build 66 (2026-12-17): float maths instead of double
+
+- The chip's ROM holds the soft double routines, so the profile report shows
+  them without a name ("??"). With the ROM ELF's symbols, double maths was
+  about 4.5 % of `c2a1` (build 65) and 3 % of `ba_canal1` (build 64). The
+  badge's ROM does not match that ELF everywhere: single names can be wrong.
+- `port/hl_float_c.h` is force-included in the C code of the engine and the
+  renderer: sqrt, floor, ceil, sin and the others use the float version when
+  the argument is a float. Clocks stay double. Patches 0054 (wall tree, light
+  times) and 0055 (DEG2RAD, RAD2DEG) do the rest.
+- Calls to double routines in the app: 3847 to 3037; double sqrt 100 to 2.
+- PC check: the same scripted walk in `c2a1`, `c1a0`, `ba_canal1` and `of1a1`.
+  The player ends at the same place. The screenshots differ no more than two
+  runs of the old build do; where nothing moves, by 0 or 1 pixel.
+- Badge, `c2a1`, same script and profiler as build 65, one run each: standing
+  12.4 to 13.2 fps, turning 17.4 to 17.9 fps. Double maths is 1.4 % now. No
+  sound gaps in play, 0 late refreshes, a clean quit.
+- Not yet with build 66: the other two games on the badge, save and load, and
+  a play by the human. The badge holds build 65 for the human.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1289,3 +1309,5 @@ claim per run, the app removed from AppFS after each.
 - A lit palette (light levels by 256 colours, filled at first use, in internal RAM) replaces the palette and colormap reads of a Quake-family wall drawer with one read: 23 to 14 instructions a texel, same pixels. Source: tanmatsu-halflife patch 0051. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
 - The Xash3D filesystem gives all files of a PAK one shared file handle and seeks before each read. A second core that reads from the PAK needs its own `open()` and the file's offset. Source: tanmatsu-halflife `hl_fsfile.c` (7168762). Badge: yes. Belongs: port-game `storage-memory.md`.
 - GoldSrc model drawers light every point before the back-face test; only 13 to 26 % of the points are used. Project first, light when a triangle is drawn: 10.9 to 12.4 fps standing and 14.9 to 17.4 turning in a level full of models. Source: tanmatsu-halflife patch 0053. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
+- Soft double maths hides in the profile: the ESP32-P4 takes `__muldf3` and friends from ROM, which the app's ELF cannot name. Count the calls in `objdump -d` and name ROM addresses with `esp32p4_rev0_rom.elf`. Source: tanmatsu-halflife NOTES, build 66. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
+- A force-included C header with `_Generic((x), float: sqrtf, default: sqrt)(x)` moves old C code to float maths and leaves real doubles (clocks) alone; add `-fno-math-errno` for the bare `fsqrt.s`. c2a1 standing still: 12.4 to 13.2 fps. Source: tanmatsu-halflife `port/hl_float_c.h`. Badge: yes. Belongs: port-game `scaffold/patching.md`.
