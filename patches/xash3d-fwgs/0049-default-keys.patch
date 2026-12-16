@@ -7,6 +7,39 @@ no +use. When no letter has a binding after config.cfg, take the keys of the
 menu's "Use defaults", gfx/shell/kb_def.lst. This also repairs a config.cfg
 written without them.
 
+The backslash (+attack2 in that list) got no binding, also not from the menu:
+the parser reads the end of "\\" as an escaped quote. The key now has the name
+BACKSLASH, so that it also survives config.cfg.
+
+--- a/3rdparty/mainui/menus/Controls.cpp
++++ b/3rdparty/mainui/menus/Controls.cpp
+@@ -123,6 +123,12 @@
+ 	
+ 	EngFuncs::ClientCmd( true, "unbindall" );
+ 
++	// the parser takes the end of "\\" for an escaped quote: drop the quotes,
++	// and bind the key by its name, as "\" does not survive the console either
++	char *bslash = strstr( afile, "\"\\\\\"" );
++	if( bslash )
++		memcpy( bslash, " \\  ", 4 );
++
+ 	while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
+ 	{
+ 		char	key[32];
+@@ -134,11 +140,8 @@
+ 
+ 		char	cmd[4096];
+ 
+-		if( key[0] == '\\' && key[1] == '\\' )
+-		{
+-			key[0] = '\\';
+-			key[1] = '\0';
+-		}
++		if( key[0] == '\\' )
++			Q_strncpy( key, "BACKSLASH", sizeof( key ));
+ 
+ 		snprintf( cmd, sizeof( cmd ), "bind \"%s\" \"%s\"\n", key, token );
+ 		EngFuncs::ClientCmd( true, cmd );
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -1266,6 +1266,7 @@
@@ -19,10 +52,30 @@ written without them.
  void Key_SetBinding( int keynum, const char *binding );
 --- a/engine/client/input/in_keys.c
 +++ b/engine/client/input/in_keys.c
-@@ -500,6 +500,50 @@
+@@ -159,6 +159,9 @@
+ // raw semicolon seperates commands
+ { "SEMICOLON",      ';',                   ""                },
+ 
++// "\" in a config file reads as an escaped quote
++{ "BACKSLASH",      '\\',                  ""                },
++
+ // extended keys set
+ { "INTERNATIONAL1", K_INTERNATIONAL,       ""                },
+ { "INTERNATIONAL2", K_INTERNATIONAL + 1,   ""                },
+@@ -246,7 +249,7 @@
+ 		return "<OUT OF RANGE>";
+ 
+ 	// check for printable ascii (don't use quote)
+-	if( keynum > 32 && keynum < 127 && keynum != '"' && keynum != ';' && keynum != K_SCROLLLOCK )
++	if( keynum > 32 && keynum < 127 && keynum != '"' && keynum != ';' && keynum != '\\' && keynum != K_SCROLLLOCK )
+ 	{
+ 		tinystr[0] = keynum;
+ 		tinystr[1] = 0;
+@@ -499,6 +502,51 @@
+ }
  
  /*
- ============
++============
 +Key_LoadGameDefaults
 +
 +Steam's valve.rc does not exec default.cfg since the 25th anniversary update,
@@ -45,16 +98,17 @@ written without them.
 +	if( !afile )
 +		return;
 +
-+	char *pfile = afile;
++	// the parser takes the end of "\\" for an escaped quote: drop the quotes
++	char *pfile = Q_strstr( afile, "\"\\\\\"" );
++	if( pfile )
++		memcpy( pfile, " \\  ", 4 );
++
++	pfile = afile;
 +	while(( pfile = COM_ParseFile( pfile, key, sizeof( key ))) != NULL )
 +	{
 +		pfile = COM_ParseFile( pfile, binding, sizeof( binding ));
 +		if( !pfile )
 +			break;
-+
-+		// the list has the backslash twice
-+		if( !Q_strcmp( key, "\\\\" ))
-+			key[1] = '\0';
 +
 +		int keynum = Key_StringToKeynum( key );
 +		if( keynum > 0 && keynum != K_ESCAPE )
@@ -66,10 +120,9 @@ written without them.
 +}
 +
 +/*
-+============
+ ============
  Key_Bindlist_f
  
- ============
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -1309,6 +1309,10 @@

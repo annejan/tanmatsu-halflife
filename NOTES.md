@@ -978,6 +978,12 @@ claim per run, the app removed from AppFS after each.
   version get `e` as +use; a second start changes nothing; a config with
   one letter of the player's own stays as it is. Release build: rc=0. Not on
   the badge yet.
+- Second fire had no key either, also after "Use defaults": the parser reads
+  the end of `"\\"` in kb_def.lst as an escaped quote. The key is now named
+  BACKSLASH in config.cfg. PC: bound in all three games and still there after
+  a restart. The menu's own "Use defaults" has the same fix, not tried yet.
+  A player who chose "Use defaults" in 0.1.1 must choose it once more.
+- The human, after playing 0.1.1 past the HEV suit: "This was fun !!".
 - The game's own default volume is 0.7 (the tests left 0.15).
 
 ## Lessons for the skill

@@ -74,7 +74,7 @@ engine's own "change game" menu restarts the app with the other game.
 | Arrow up, down | walk |
 | Arrow left, right | turn |
 | E | use: buttons, doors, chargers, people |
-| Enter | fire (`\\` is the second fire) |
+| Enter | fire (`\` is the second fire) |
 | Space bars | Space (jump) |
 | Ctrl | duck |
 | R, F | reload, flashlight |
