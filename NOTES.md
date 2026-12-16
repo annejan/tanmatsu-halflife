@@ -1109,8 +1109,22 @@ claim per run, the app removed from AppFS after each.
 - Badge, `c2a1`, same script and profiler as build 65, one run each: standing
   12.4 to 13.2 fps, turning 17.4 to 17.9 fps. Double maths is 1.4 % now. No
   sound gaps in play, 0 late refreshes, a clean quit.
-- Not yet with build 66: the other two games on the badge, save and load, and
-  a play by the human. The badge holds build 65 for the human.
+- Build 66, unattended, Half-Life: `c2a1`, save, load, `c1a0`, clean quit.
+  Blue Shift hung after the load (next section); Opposing Force not run.
+
+### Build 67 (2026-12-17): a hang after loading a save
+
+- Unattended Blue Shift run of build 66: `ba_canal1`, save, load, then no
+  frame for 30 s. The watchdog restarted the app, which came up in the game
+  menu. The crash record: `hl-engine` in `R_DrawSurfaceDecals`.
+- Cause, in upstream: a save of the level being played keeps that level in
+  memory. `R_NewMap` empties the pool of decals, but the surfaces still point
+  into it, and a list of decals can end up pointing at itself.
+- Not caused by builds 63 to 66. The code is the same in 0.1.0 to 0.1.2, so
+  quick save and quick load in one level can hang there too.
+- PC, with upstream's decal code: shoot at the walls, save, load. Four levels
+  of the three games hung within two loads, and so did the badge's own save.
+  With patch 0056 six loads pass in each of the four levels.
 
 ## Lessons for the skill
 
@@ -1311,3 +1325,4 @@ claim per run, the app removed from AppFS after each.
 - GoldSrc model drawers light every point before the back-face test; only 13 to 26 % of the points are used. Project first, light when a triangle is drawn: 10.9 to 12.4 fps standing and 14.9 to 17.4 turning in a level full of models. Source: tanmatsu-halflife patch 0053. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
 - Soft double maths hides in the profile: the ESP32-P4 takes `__muldf3` and friends from ROM, which the app's ELF cannot name. Count the calls in `objdump -d` and name ROM addresses with `esp32p4_rev0_rom.elf`. Source: tanmatsu-halflife NOTES, build 66. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
 - A force-included C header with `_Generic((x), float: sqrtf, default: sqrt)(x)` moves old C code to float maths and leaves real doubles (clocks) alone; add `-fno-math-errno` for the bare `fsqrt.s`. c2a1 standing still: 12.4 to 13.2 fps. Source: tanmatsu-halflife `port/hl_float_c.h`. Badge: yes. Belongs: port-game `scaffold/patching.md`.
+- A save of the level being played keeps the world model: whatever the renderer clears "for a new map" must also be cleared on the surfaces, or they point into an emptied pool. Test save and load twice in the same level, after shooting at the walls. Source: tanmatsu-halflife patch 0056. Badge: the hang, yes. Belongs: port-game `symptoms/` (stalls) and `playtest.md`, "Unattended runs".
