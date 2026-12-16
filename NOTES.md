@@ -1014,6 +1014,18 @@ claim per run, the app removed from AppFS after each.
   visible packet list"), and the game runs at 4 fps. The human's log has
   none of these.
 
+### Release 0.1.2 (2026-12-16)
+
+- Docker Hub refused GitHub's runners for over half an hour ("429 Too Many
+  Requests" at the token request). CI now takes the ESP-IDF image from
+  mirror.gcr.io (same digest) and reuse from PyPI (957f568).
+- Tag v0.1.2 (957f568), CI release with the app, the .ovl files and the zip.
+  The CI build on the badge: every file compared byte for byte; a silent
+  unattended run (of0a0, of1a1, save, load, save) quits cleanly.
+- The human, on Blue Shift with the local 0.1.2 build: "it plays great".
+- App repository pull request #320 (branch halflife-0.1.2 of the fork), 0.1.0
+  to 0.1.2, revision 3.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1204,3 +1216,5 @@ claim per run, the app removed from AppFS after each.
 - Steam's copy of a GoldSrc game sets no keys by itself: its `valve.rc` has `exec default.cfg` commented out, so an engine that trusts the scripts starts with arrows only. Press the game's main keys (use, walk, fire) in the first playtest; scripted runs do not find this. Source: tanmatsu-halflife patch 0049. Badge: the fault yes, the fix not yet. Belongs: port-game `input.md`.
 
 - An unattended save right after a load passes where a player's save fails: the heap still has its big block. Give every buffer that is allocated whole in play its measured size (print the used bytes on the PC for every level), not a round guess. Source: tanmatsu-halflife SAVE_HEAPSIZE, 1 MB for at most 247 KB. Badge: yes. Belongs: port-game `storage-memory.md`.
+
+- GitHub Actions that pull from Docker Hub (`container: espressif/idf`, fsfe/reuse-action) stop when Docker Hub refuses the runners. `container: mirror.gcr.io/espressif/idf:<version>` gives the same digest without a login, and `pipx run reuse==<version> lint` needs no image. Source: tanmatsu-halflife .github/workflows/build.yml (957f568). Badge: no. Belongs: port-game `release.md`.
