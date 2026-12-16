@@ -961,6 +961,25 @@ claim per run, the app removed from AppFS after each.
 - Next: the human plays the CI build, then the app repository pull request
   (ask first; upstream still has 0.1.0, revision 1).
 
+### After 0.1.1: no letter keys (2026-12-16)
+
+- The human played the CI build of 0.1.1 by hand: "e didn't work .. also
+  wasd didn't walk .. arrows did". Also in 0.1.0.
+- Cause: Steam's `valve.rc` has `//exec default.cfg` (commented out) since the
+  25th anniversary update, and `tools/make-pak.py` leaves config.cfg out. So
+  only the engine's built-in keys were there: arrows, Space, Ctrl (fire).
+  Opposing Force and Blue Shift have the same. The PC runs with a pak had
+  it too, but the tests never pressed a key.
+- For 0.1.0 and 0.1.1: Configuration, Controls, "Use defaults". After that the
+  human got to the HEV suit.
+- Fix: patch 0049. When no letter has a key after config.cfg, the engine takes
+  `gfx/shell/kb_def.lst`, as "Use defaults" does; other keys stay.
+- PC: all three games with no config.cfg and with the config.cfg of the old
+  version get `e` as +use; a second start changes nothing; a config with
+  one letter of the player's own stays as it is. Release build: rc=0. Not on
+  the badge yet.
+- The game's own default volume is 0.7 (the tests left 0.15).
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1147,3 +1166,5 @@ claim per run, the app removed from AppFS after each.
 
 - An app that wants to start itself again (here: another game) only needs `esp_restart()`: the launcher's AppFS boot selection stays in RTC memory and the bootloader boots the same app; `bsp_device_restart_to_launcher()` is the call that clears it. Pass the choice in a file on the card. Source: tanmatsu-halflife `main/main.c` `hl_change_game` (0e8de90), badge-bsp `stub/badge_bsp_device.c:50-66`. Badge: not yet. Belongs: tanmatsu `references/conventions.md`.
 - On the PC, test with the engine, renderer and game code all from one patch level and with the same struct defines (`HISTORY_MAX`): a mismatch crashes in places that look like real bugs. Run with `SDL_VIDEODRIVER=offscreen`: an error dialog in a window pops up on the human's desktop. Source: tanmatsu-halflife NOTES, builds 39 and 40. Badge: no. Belongs: port-game `diagnostics.md`, "Test on the host first".
+
+- Steam's copy of a GoldSrc game sets no keys by itself: its `valve.rc` has `exec default.cfg` commented out, so an engine that trusts the scripts starts with arrows only. Press the game's main keys (use, walk, fire) in the first playtest; scripted runs do not find this. Source: tanmatsu-halflife patch 0049. Badge: the fault yes, the fix not yet. Belongs: port-game `input.md`.

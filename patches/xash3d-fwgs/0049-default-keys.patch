@@ -1,0 +1,85 @@
+Default keys when the game's scripts set none
+
+Steam's valve.rc has "exec default.cfg" commented out since the 25th
+anniversary update, and tools/make-pak.py leaves config.cfg out. A new game
+then had only the engine's own bindings: arrows, Space, Ctrl, no letters, so
+no +use. When no letter has a binding after config.cfg, take the keys of the
+menu's "Use defaults", gfx/shell/kb_def.lst. This also repairs a config.cfg
+written without them.
+
+--- a/engine/client/client.h
++++ b/engine/client/client.h
+@@ -1266,6 +1266,7 @@
+ void Key_Event( int key, int down );
+ void Key_Init( void );
+ void Key_WriteBindings( file_t *f );
++void Key_LoadGameDefaults( void );
+ const char *Key_GetBinding( int keynum );
+ const char *Key_GetDefaultBinding( int keynum );
+ void Key_SetBinding( int keynum, const char *binding );
+--- a/engine/client/input/in_keys.c
++++ b/engine/client/input/in_keys.c
+@@ -500,6 +500,50 @@
+ 
+ /*
+ ============
++Key_LoadGameDefaults
++
++Steam's valve.rc does not exec default.cfg since the 25th anniversary update,
++so without a config.cfg of GoldSrc no letter has a binding. When that is so,
++take the keys of the menu's "Use defaults" (gfx/shell/kb_def.lst). The other
++bindings stay.
++============
++*/
++void Key_LoadGameDefaults( void )
++{
++	string key, binding;
++
++	for( int i = 'a'; i <= 'z'; i++ )
++	{
++		if( !COM_StringEmptyOrNULL( keys[i].binding ))
++			return;
++	}
++
++	char *afile = (char *)FS_LoadFile( "gfx/shell/kb_def.lst", NULL, false );
++	if( !afile )
++		return;
++
++	char *pfile = afile;
++	while(( pfile = COM_ParseFile( pfile, key, sizeof( key ))) != NULL )
++	{
++		pfile = COM_ParseFile( pfile, binding, sizeof( binding ));
++		if( !pfile )
++			break;
++
++		// the list has the backslash twice
++		if( !Q_strcmp( key, "\\\\" ))
++			key[1] = '\0';
++
++		int keynum = Key_StringToKeynum( key );
++		if( keynum > 0 && keynum != K_ESCAPE )
++			Key_SetBinding( keynum, binding );
++	}
++
++	Mem_Free( afile );
++	Con_Printf( "No letter keys were bound: keys set from gfx/shell/kb_def.lst\n" );
++}
++
++/*
++============
+ Key_Bindlist_f
+ 
+ ============
+--- a/engine/common/host.c
++++ b/engine/common/host.c
+@@ -1309,6 +1309,10 @@
+ 			Cbuf_Execute();
+ 		}
+ 
++#if !XASH_DEDICATED
++		Key_LoadGameDefaults();
++#endif
++
+ 		// exec all files from userconfig.d
+ 		Cbuf_AddText( "userconfigd\n" );
+ 		Cbuf_Execute();

@@ -70,8 +70,14 @@ engine's own "change game" menu restarts the app with the other game.
 
 | Key | In the game |
 |---|---|
-| Arrow keys, letters | as on a PC keyboard |
+| W A S D | walk |
+| Arrow up, down | walk |
+| Arrow left, right | turn |
+| E | use: buttons, doors, chargers, people |
+| Enter | fire (`\\` is the second fire) |
 | Space bars | Space (jump) |
+| Ctrl | duck |
+| R, F | reload, flashlight |
 | Fn + F1 to F6 | F7 to F12 |
 | Fn + up, down | Page Up, Page Down |
 | Fn + left, right | Home, End |
@@ -80,6 +86,10 @@ engine's own "change game" menu restarts the app with the other game.
 | Power button | Back to the launcher |
 
 A USB keyboard and a USB mouse in the USB-A port work too.
+
+These are the game's own default keys; change them in Configuration,
+Controls. In versions 0.1.0 and 0.1.1 the letters do nothing until you choose
+"Use defaults" there.
 
 ## Building
 
