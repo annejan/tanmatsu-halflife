@@ -1,0 +1,97 @@
+An animated light redraws a wall once, not twice
+
+Each change of a flickering lamp marked its walls as lit by a moving light, so
+the next frame drew them again with the same light: a third of all drawn wall
+pixels in Blue Shift's ba_canal1, 45 % in Opposing Force's of1a1. Only a
+moving light needs that second drawing.
+
+The second drawing also hid a fault: a wall was not redrawn when an old bullet
+hole was taken off it, and a new one was missed when the wall was not in view
+in the next frame. Both now mark the wall's cached pictures as outdated.
+
+--- a/ref/soft/r_decals.c
++++ b/ref/soft/r_decals.c
+@@ -65,6 +65,9 @@
+ {
+ 	if( pdecal->psurface )
+ 	{
++#if XASH_SOFT_STYLE_ONCE
++		R_SurfaceCacheOutdated( pdecal->psurface );
++#endif
+ 		if( pdecal->psurface->pdecals == pdecal )
+ 		{
+ 			pdecal->psurface->pdecals = pdecal->pnext;
+@@ -538,6 +541,9 @@
+ 
+ 	// force surface cache rebuild
+ 	surf->dlightframe = tr.framecount + 1;
++#if XASH_SOFT_STYLE_ONCE
++	R_SurfaceCacheOutdated( surf ); // also when it is not in view in that frame
++#endif
+ 
+ 	// tag surface
+ 	pdecal->psurface = surf;
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -975,6 +975,9 @@
+ void TurbulentZ8( espan_t *pspan, int alpha );
+ 
+ surfcache_t     *D_CacheSurface( msurface_t *surface, int miplevel );
++#if XASH_SOFT_STYLE_ONCE
++void            R_SurfaceCacheOutdated( msurface_t *surface );
++#endif
+ 
+ 
+ extern pixel_t      *d_viewbuffer;
+--- a/ref/soft/r_surf.c
++++ b/ref/soft/r_surf.c
+@@ -1472,6 +1472,24 @@
+ 
+ }
+ 
++#if XASH_SOFT_STYLE_ONCE
++/*
++================
++R_SurfaceCacheOutdated
++
++draw the surface again when it is next seen: a decal came or went
++================
++*/
++void R_SurfaceCacheOutdated( msurface_t *surface )
++{
++	for( int i = 0; i < 4; i++ )
++	{
++		if( CACHESPOT( surface )[i] )
++			CACHESPOT( surface )[i]->image = NULL;
++	}
++}
++#endif
++
+ /*
+ ================
+ D_CacheSurface
+@@ -1518,6 +1536,11 @@
+ 	{
+ 		if( g_lightstylevalue[surface->styles[maps]] != surface->cached_light[maps] )
+ 		{
++#if XASH_SOFT_STYLE_ONCE
++			// an animated light alone: no bits of an older moving light
++			if( surface->dlightframe != tr.framecount )
++				surface->dlightbits = 0;
++#endif
+ 			surface->dlightframe = tr.framecount;
+ 		}
+ 	}
+@@ -1577,6 +1600,12 @@
+ 		R_SolidSpansReuseHook( cache, cache->size );
+ #endif
+ 
++#if XASH_SOFT_STYLE_ONCE
++	// Only a moving light must be taken off again in the next frame. These
++	// pixels already have the new value of an animated light, so drawing
++	// them once more gives the same picture.
++	if( surface->dlightframe == tr.framecount && surface->dlightbits )
++#else
+ 	if( surface->dlightframe == tr.framecount )
+ 		cache->dlight = 1;
+ 	else

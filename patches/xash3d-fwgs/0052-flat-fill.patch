@@ -1,0 +1,63 @@
+Screen fades through a table
+
+A fade blended one colour with each of the 96,000 pixels through the general
+picture drawer. The result depends on the upper 10 bits of the pixel only, so
+1024 blends are enough. The pixels are the same.
+
+--- a/ref/soft/r_draw.c
++++ b/ref/soft/r_draw.c
+@@ -92,6 +92,54 @@
+ #endif
+ 
+ 
++#if XASH_SOFT_FLAT_FILL
++	// A screen fade: one colour over the picture. The blend depends on the
++	// upper 10 bits of a pixel only, so a table made for this fill replaces
++	// the blend of each pixel.
++	if( !transparent && w * (int)height >= 4096 && pic == R_GetTexture( tr.whiteTexture )
++	    && vid.rendermode != kRenderTransAdd && vid.rendermode != kRenderScreenFadeModulate )
++	{
++		const int alpha = vid.alpha;
++		pixel_t   src = 0xffff;
++		pixel_t   blended[1024];
++
++#if XASH_SOFT_INDEXED_SKINS
++		src = buffer8 ? bpal[buffer8[0]] : buffer[0];
++#else
++		src = buffer[0];
++#endif
++		if( alpha == 0 )
++			return;
++
++		if( vid.color != COLOR_WHITE )
++			src = vid.modmap[( src & 0xff00 ) | ( vid.color >> 8 )] << 8 | ( src & vid.color & 0xff ) | (( src & 0xff ) >> 3 );
++
++		if( alpha < 7 )
++		{
++			for( uint i = 0; i < 1024; i++ )
++				blended[i] = BLEND_ALPHA( alpha, src, ( i << 6 ));
++		}
++
++		for( uint v = 0; v < height; v++ )
++		{
++			pixel_t       *dest = vid.buffer + ( y + v ) * vid.rowbytes + x;
++			const pixel_t keep = alpha > 3 ? 0 : 0x3f; // the bits that stay the screen's
++
++			if( alpha < 7 )
++			{
++				for( int u = 0; u < w; u++ )
++					dest[u] = blended[dest[u] >> 6] | ( dest[u] & keep );
++			}
++			else
++			{
++				for( int u = 0; u < w; u++ )
++					dest[u] = src;
++			}
++		}
++		return;
++	}
++#endif
++
+ #pragma omp parallel for schedule(static)
+ 	for( int v = 0; v < height; v++ )
+ 	{

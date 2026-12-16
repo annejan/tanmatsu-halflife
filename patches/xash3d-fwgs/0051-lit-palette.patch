@@ -1,0 +1,172 @@
+Wall pictures through a small lit palette
+
+The wall drawer read the palette and the 512 KB colormap for each texel, both
+in PSRAM. A table of 32 light levels by 256 colours, filled entry by entry
+and emptied for another palette, needs one read. XASH_SOFT_FAST_BSS puts its
+16 KB in internal RAM. The pixels are the same.
+
+--- a/ref/soft/r_surf.c
++++ b/ref/soft/r_surf.c
+@@ -40,6 +40,21 @@
+ static const byte    *pbasesource8, *r_source8, *r_sourcemax8;
+ static const pixel_t *r_pal8;
+ 
++#if XASH_SOFT_LIT_PALETTE
++// The palette of the surface in hand at each of the 32 light levels, filled
++// entry by entry at first use: one read per texel instead of the palette and
++// the 512 KB colormap. A port can put it in fast memory.
++#ifndef XASH_SOFT_FAST_BSS
++#define XASH_SOFT_FAST_BSS
++#endif
++#define LIT_EMPTY 0xffff // a white texel at full light is looked up each time
++static XASH_SOFT_FAST_BSS pixel_t r_lit[32 * 256];
++static uint          r_lit_used = ~0U; // levels with entries; all at the start
++static const pixel_t *r_lit_pal;
++static int           r_lit_frame;
++static qboolean      r_lit_holes;
++#endif
++
+ static void R_DrawSurfaceBlockIdx_mip0( void );
+ static void R_DrawSurfaceBlockIdx_mip1( void );
+ static void R_DrawSurfaceBlockIdx_mip2( void );
+@@ -940,6 +955,124 @@
+ }
+ 
+ 
++#if XASH_SOFT_LIT_PALETTE
++/*
++================
++R_LitFill
++
++one entry of the lit palette
++================
++*/
++static __attribute__(( noinline )) pixel_t R_LitFill( uint entry )
++{
++	const uint    light = entry & 0x1f00;
++	const pixel_t pix = r_pal8[entry & 0xff];
++	pixel_t       lit = BLEND_LM( pix, light );
++
++	if( r_lit_holes && pix == TRANSPARENT_COLOR )
++		lit = TRANSPARENT_COLOR;
++	r_lit_used |= 1U << ( light >> 8 );
++	r_lit[entry] = lit;
++	return lit;
++}
++
++/*
++================
++R_LitPrepare
++
++empty the lit palette when it belongs to another palette
++================
++*/
++static void R_LitPrepare( qboolean holes )
++{
++	if( r_lit_pal == r_pal8 && r_lit_frame == tr.framecount && r_lit_holes == holes )
++		return;
++
++	for( int i = 0; i < 32; i++ )
++	{
++		if( r_lit_used & ( 1U << i ))
++			memset( &r_lit[i << 8], 0xff, 256 * sizeof( pixel_t ));
++	}
++	r_lit_used = 0;
++	r_lit_pal = r_pal8;
++	r_lit_frame = tr.framecount;
++	r_lit_holes = holes;
++}
++
++/*
++================
++R_DrawSurfaceBlockLit
++
++a column of blocks of ( 1 << shift ) texels, as R_DrawSurfaceBlock8_mip0 to
++mip3 draw them
++================
++*/
++static inline __attribute__(( always_inline )) void R_DrawSurfaceBlockLit( const int shift, qboolean holes )
++{
++	const int      size = 1 << shift;
++	const int      sstep = sourcetstep, dstep = surfrowbytes, lightwidth = r_lightwidth;
++	const byte     *psource = pbasesource8;
++	const unsigned *lights = r_lightptr;
++	pixel_t        *prowdest = prowdestbase;
++
++	R_LitPrepare( holes );
++
++	for( int v = 0; v < r_numvblocks; v++ )
++	{
++		uint       left = lights[0], right = lights[1];
++		const uint leftstep = ( lights[lightwidth] - left ) >> shift;
++		const uint rightstep = ( lights[lightwidth + 1] - right ) >> shift;
++
++		lights += lightwidth;
++
++		for( int i = 0; i < size; i++ )
++		{
++			const uint lightstep = ( left - right ) >> shift;
++			uint       light = right;
++
++			for( int b = size - 1; b >= 0; b-- )
++			{
++				const uint entry = ( light & 0x1f00 ) | psource[b];
++				pixel_t    lit = r_lit[entry];
++
++				if( unlikely( lit == LIT_EMPTY ))
++					lit = R_LitFill( entry );
++				prowdest[b] = lit;
++				light += lightstep;
++			}
++
++			psource += sstep;
++			right += rightstep;
++			left += leftstep;
++			prowdest += dstep;
++		}
++
++		if( psource >= r_sourcemax8 )
++			psource -= r_stepback;
++	}
++	r_lightptr = (unsigned *)lights;
++}
++
++static void R_DrawSurfaceBlockIdx_mip0( void )
++{
++	R_DrawSurfaceBlockLit( 4, true );
++}
++
++static void R_DrawSurfaceBlockIdx_mip1( void )
++{
++	R_DrawSurfaceBlockLit( 3, false );
++}
++
++static void R_DrawSurfaceBlockIdx_mip2( void )
++{
++	R_DrawSurfaceBlockLit( 2, false );
++}
++
++static void R_DrawSurfaceBlockIdx_mip3( void )
++{
++	R_DrawSurfaceBlockLit( 1, false );
++}
++#else
+ /*
+ ================
+ R_DrawSurfaceBlockIdx_mip0
+@@ -1154,6 +1287,7 @@
+ 			psource -= r_stepback;
+ 	}
+ }
++#endif // XASH_SOFT_LIT_PALETTE
+ #endif // XASH_SOFT_INDEXED_WORLD
+ 
+ // ============================================================================
+@@ -1607,6 +1741,7 @@
+ 	if( surface->dlightframe == tr.framecount && surface->dlightbits )
+ #else
+ 	if( surface->dlightframe == tr.framecount )
++#endif
+ 		cache->dlight = 1;
+ 	else
+ 		cache->dlight = 0;

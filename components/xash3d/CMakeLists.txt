@@ -133,6 +133,14 @@ set(xash_defines
     # The spans of solid surfaces drawn on both cores (patch 0048,
     # port/hl_spans.c): 18% of play in c2a1 (build 29 profile).
     XASH_SOFT_SPAN_HOOK=1
+    # A flickering lamp's walls drawn once per change, not twice (patch 0050).
+    XASH_SOFT_STYLE_ONCE=1
+    # Wall pictures through a 16 KB table in internal RAM (patch 0051): 13%
+    # of play in ba_canal1 (build 62 profile).
+    XASH_SOFT_LIT_PALETTE=1
+    "XASH_SOFT_FAST_BSS=__attribute__((section(\".noinit.hl_fast\")))"
+    # Screen fades through a table (patch 0052): 5 to 7% of ba_canal1.
+    XASH_SOFT_FLAT_FILL=1
     XASH_LAZY_FACE_BEVELS=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
