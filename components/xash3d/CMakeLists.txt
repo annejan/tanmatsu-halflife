@@ -144,6 +144,8 @@ set(xash_defines
     # A model's points are lit only when a triangle that uses them is drawn
     # (patch 0053): models are 28% of play in c2a1 (build 64 profile).
     XASH_SOFT_LAZY_MESH=1
+    # float where upstream keeps a float's difference or copy in double (0054)
+    XASH_REF_FLOAT_MATHS=1
     XASH_LAZY_FACE_BEVELS=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
@@ -201,6 +203,9 @@ set(xash_includes
 # size, do not match (CRC32_t, dword).
 set(upstream_c_opts -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
     -std=gnu17 -ffunction-sections -fdata-sections -fno-strict-aliasing)
+# The C code's double maths on floats in float (port/hl_float_c.h). Without
+# errno and trapping maths sqrtf and ceilf become FPU instructions.
+set(float_c_opts -fno-math-errno -fno-trapping-math -include ${CMAKE_CURRENT_LIST_DIR}/port/hl_float_c.h)
 set(upstream_cxx_opts -w -fpermissive -std=gnu++17 -fno-exceptions -fno-rtti
     -ffunction-sections -fdata-sections -fno-strict-aliasing)
 
@@ -264,7 +269,7 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=read,--wrap=sdmmc_read_sectors,--wrap=sdmmc_write_sectors,--wrap=sdmmc_erase_sectors")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${xash_defines} ENGINE_DLL=1)
-set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-Os")
+set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};${float_c_opts};-Os")
 set_source_files_properties(${port_srcs} PROPERTIES COMPILE_OPTIONS "-Os;-Wno-error=incompatible-pointer-types")
 # The files that take the most time in play at -O2 (build 63 profiles of
 # ba_canal1 and c2a1): mixing, network messages, collision, physics.
@@ -272,7 +277,7 @@ set(engine_hot_files client/sound/s_mix.c client/sound/s_dsp.c common/net_encode
     common/pm_trace.c common/pm_surface.c common/mod_bmodel.c common/world.c server/sv_world.c server/sv_phys.c
     server/sv_pmove.c server/sv_frame.c server/sv_move.c client/dll_int/cl_pmove.c client/cl_frame.c)
 list(TRANSFORM engine_hot_files PREPEND ${X}/engine/)
-set_source_files_properties(${engine_hot_files} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};-O2")
+set_source_files_properties(${engine_hot_files} PROPERTIES COMPILE_OPTIONS "${upstream_c_opts};${float_c_opts};-O2")
 set_source_files_properties(port/hl_codecs.c PROPERTIES COMPILE_OPTIONS "-O2;-Wno-error=incompatible-pointer-types")
 set_source_files_properties(${X}/public/build_vcs.c PROPERTIES COMPILE_DEFINITIONS
     "XASH_BUILD_COMMIT=\"${XASH_COMMIT}\";XASH_BUILD_BRANCH=\"tanmatsu\";XASH_BUILD_COMMIT_DATE=\"${XASH_COMMIT_DATE}\"")
@@ -332,7 +337,7 @@ function(xash_static_lib name)
     set(static_libs ${static_libs} ${name} PARENT_SCOPE)
 endfunction()
 
-set(ref_c_opts ${upstream_c_opts} -Os)
+set(ref_c_opts ${upstream_c_opts} ${float_c_opts} -Os)
 list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
 # The renderer's hot files at -O2, the rest at -Os: span, edge, polygon
 # and model drawing were 35% of play in c2a1 (build 29 profile).

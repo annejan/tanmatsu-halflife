@@ -1,0 +1,44 @@
+Compare floats in float in the wall tree and the entity lights
+
+R_RecursiveWorldNode kept differences of floats in double, only to compare
+them with zero and an epsilon, and R_EntityDynamicLight compared each light's
+float end time with a double clock. Without double precision hardware each of
+these is a library call.
+
+--- a/ref/common/ref_light.c
++++ b/ref/common/ref_light.c
+@@ -621,11 +621,18 @@
+ 	// scale lightdir by light intentsity
+ 	VectorScale( lightDir, total, lightDir );
+ 
++#if XASH_REF_FLOAT_MATHS
++	// die is a float: no double comparison for each light of each entity
++	const float now = time;
++#else
++	const double now = time;
++#endif
++
+ 	for( uint lnum = 0; lnum < MAX_DLIGHTS; lnum++ )
+ 	{
+ 		const dlight_t *dl = &gp_dlights[lnum];
+ 
+-		if( dl->die < time || !r_dynamic->value )
++		if( dl->die < now || !r_dynamic->value )
+ 			continue;
+ 
+ 		vec3_t dist;
+--- a/ref/soft/r_bsp.c
++++ b/ref/soft/r_bsp.c
+@@ -467,7 +467,12 @@
+ {
+ 	int    c, side;
+ 	vec3_t acceptpt, rejectpt;
++#if XASH_REF_FLOAT_MATHS
++	// differences of floats, compared with zero and an epsilon
++	float  d, dot;
++#else
+ 	double d, dot;
++#endif
+ 
+ 	if( node->contents == CONTENTS_SOLID )
+ 		return; // solid
