@@ -72,7 +72,10 @@ set(xash_defines
     "XASH_SOUND_CACHE_LIMIT=(1024*1024)"
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
-    SAVE_HEAPSIZE=0x100000
+    # One block for every save and level change. The biggest save of all 229
+    # levels is 247 KB. 1 MB found no room after some play in of1a1; 512 KB
+    # also fits in the image heap, which is mostly free in play.
+    SAVE_HEAPSIZE=0x80000
     XASH_GAME_OVERLAY=${hl_game_overlay}
     # Memory for the game overlay (1.23 MB of PSRAM, build 12):
     SEPARATE_BLIT                           # two 256-entry tables, not 384 KB (patch 0014)

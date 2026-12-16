@@ -990,6 +990,27 @@ claim per run, the app removed from AppFS after each.
   0.1.2, revision 3).
 - The game's own default volume is 0.7 (the tests left 0.15).
 
+### The stop in Opposing Force (2026-12-16, 0.1.2 candidate)
+
+- The human: "I think I had a crash in Opposing Force". engine.log: new game,
+  of0a0, level change to of1a1, about 3 minutes of play, then
+  `_Mem_Alloc: out of memory (alloc size 1.00 Mb at sv_save.c:711)` and a
+  shutdown to the launcher. No save was left (the shutdown clears them).
+- Cause: SAVE_HEAPSIZE, one block for each save, autosave and level change,
+  was 1 MB. After of1a1's load the main heap has 1.58 MB free in pieces. The
+  scripted runs saved soon after a load and passed. 0.1.0 and 0.1.1 have it.
+- PC: one save in each of 229 levels (valve_rocket_frenzy does not save).
+  Biggest buffer 247 KB (valve disposal), then 240 KB (ba_teleport2); of1a1
+  159 KB. Now 512 KB, which also fits in the image heap: 767 KB free in play.
+- Badge, debug build, unattended, the human's route: of0a0, of1a1, 16
+  weapons drawn, two saves about 4 minutes in, of1a2, save, of1a3, save,
+  load, clean quit. The old build's stop was not reproduced first, so the
+  proof is the human's next play of the same level.
+- `changelevel2` from a script leaves the player outside the level: every
+  entity is then "visible", over the limit of 128 ("Too many entities in
+  visible packet list"), and the game runs at 4 fps. The human's log has
+  none of these.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1178,3 +1199,5 @@ claim per run, the app removed from AppFS after each.
 - On the PC, test with the engine, renderer and game code all from one patch level and with the same struct defines (`HISTORY_MAX`): a mismatch crashes in places that look like real bugs. Run with `SDL_VIDEODRIVER=offscreen`: an error dialog in a window pops up on the human's desktop. Source: tanmatsu-halflife NOTES, builds 39 and 40. Badge: no. Belongs: port-game `diagnostics.md`, "Test on the host first".
 
 - Steam's copy of a GoldSrc game sets no keys by itself: its `valve.rc` has `exec default.cfg` commented out, so an engine that trusts the scripts starts with arrows only. Press the game's main keys (use, walk, fire) in the first playtest; scripted runs do not find this. Source: tanmatsu-halflife patch 0049. Badge: the fault yes, the fix not yet. Belongs: port-game `input.md`.
+
+- An unattended save right after a load passes where a player's save fails: the heap still has its big block. Give every buffer that is allocated whole in play its measured size (print the used bytes on the PC for every level), not a round guess. Source: tanmatsu-halflife SAVE_HEAPSIZE, 1 MB for at most 247 KB. Badge: yes. Belongs: port-game `storage-memory.md`.
