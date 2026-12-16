@@ -898,7 +898,33 @@ claim per run, the app removed from AppFS after each.
 - The speaker starts at 100 % (`tpk_audio.c`, `volume = 100`), not at 50 % as
   assumed before. Debug builds read `/sd/halflife/volume.txt` (0-100).
 
+### Build 59 (2026-12-16): wall spans on both cores
+
+- Patch 0048 and `port/hl_spans.c`: `D_SolidSurf` queues a surface's span
+  list (colour and depth) with its gradients. A task on core 1 (`hl-spans`,
+  priority 3) draws the lists while core 0 prepares the next surface; core 0
+  helps at the end of `D_DrawSurfaces`. The queue (64 jobs, 5.4 KB) is in
+  internal RAM with `DRAM_ATTR`: `linker.lf` puts the renderer's .bss in PSRAM.
+- The surface cache waits before it writes over pixels that a queued list
+  still reads.
+- PC check: the engine draws as upstream does, and `HL_SPANS_CHECK` draws each
+  queued list again, late, and compares. Seven maps (c1a0, c2a1, c0a0, c1a2,
+  of1a1, of4a2, of2a5) with a moving camera: 420,000 lists, 583 million
+  pixels, 0 differences. Control: without the cache wait, 586 bad spans.
+  Two threads (20,000 random frames): 0 bad frames.
+- Badge, same unattended script as build 58, one run each: c1a0 13.8 to
+  15.0 fps, c2a1 9.5 to 10.5 fps. The frame rate differs from run to run
+  (monsters move), so about 8 to 10 %, not exact. Clean quit, 0 late refreshes.
+
 ## Lessons for the skill
+
+- Quake-family software renderers: the spans of opaque surfaces never share a
+  pixel, so a second core can draw them with no locks. Two waits are needed:
+  before the surface cache reuses a block, and before the span list is reused.
+  Check it on the PC by drawing each queued list again, late, against
+  upstream's picture. Source: tanmatsu-halflife patch 0048 and
+  `port/hl_spans.c`. Badge: yes, about 8 to 10 % (one run each). Belongs:
+  symptoms/6-slow.md.
 
 - Blinks can be counted with no camera: wrap `dw_gdma_channel_enable_ctrl()`
   with the linker and time the calls; the DPI driver makes one for each

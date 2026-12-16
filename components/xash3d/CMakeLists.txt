@@ -127,6 +127,9 @@ set(xash_defines
     # The picture converted to RGB565 and presented on core 1
     # (patch 0026, R_BlitScreenHook in port/hl_vid.c).
     XASH_SOFT_BLIT_HOOK=1
+    # The spans of solid surfaces drawn on both cores (patch 0048,
+    # port/hl_spans.c): 18% of play in c2a1 (build 29 profile).
+    XASH_SOFT_SPAN_HOOK=1
     XASH_LAZY_FACE_BEVELS=1
     # A WAV's samples stay in the buffer the file was read into (patch
     # 0018): build 14 ran out at c0a0c on a 797 KB sound that took two
@@ -312,9 +315,10 @@ list(TRANSFORM XASH_REF_SOFT_SRCS PREPEND ${X}/)
 # and model drawing were 35% of play in c2a1 (build 29 profile).
 set(ref_hot_files r_scan.c r_triapi.c r_trialias.c r_aclip.c r_rast.c r_polyse.c r_edge.c r_bsp.c r_studio.c)
 list(TRANSFORM ref_hot_files PREPEND ${X}/ref/soft/)
-set_source_files_properties(${ref_hot_files} PROPERTIES COMPILE_OPTIONS "-O2")
+set(ref_port_srcs ${CMAKE_CURRENT_LIST_DIR}/port/hl_spans.c)
+set_source_files_properties(${ref_hot_files} ${ref_port_srcs} PROPERTIES COMPILE_OPTIONS "-O2")
 xash_static_lib(ref_soft
-    SRCS ${XASH_REF_SOFT_SRCS}
+    SRCS ${XASH_REF_SOFT_SRCS} ${ref_port_srcs}
     EXPORTS ${CMAKE_CURRENT_LIST_DIR}/exports/ref_soft.txt
     C_OPTIONS ${ref_c_opts}
     DEFINES ${xash_defines} REF_DLL=1

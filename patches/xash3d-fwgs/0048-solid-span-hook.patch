@@ -1,0 +1,80 @@
+Solid surfaces drawn by a port, on another core too
+
+D_SolidSurf offers its span list to the port (XASH_SOFT_SPAN_HOOK), which may
+draw it later. The surface cache waits before it writes over surface pixels
+that a list still reads, and D_DrawSurfaces waits for all lists at its end.
+
+--- a/ref/soft/r_edge.c
++++ b/ref/soft/r_edge.c
+@@ -1125,9 +1125,14 @@
+ 
+ 	D_CalcGradients( pface );
+ 
+-	D_DrawSpans16( s->spans );
++#if XASH_SOFT_SPAN_HOOK
++	if( sw_texfilt.value == 1.0f || !R_SolidSpansHook( s->spans ))
++#endif
++	{
++		D_DrawSpans16( s->spans );
+ 
+-	D_DrawZSpans( s->spans );
++		D_DrawZSpans( s->spans );
++	}
+ 
+ 	if( s->insubmodel )
+ 	{
+@@ -1206,6 +1211,11 @@
+ 	else
+ 		D_DrawflatSurfaces();
+ 
++#if XASH_SOFT_SPAN_HOOK
++	// the caller reuses the spans
++	R_SolidSpansFinishHook();
++#endif
++
+ 	// RI.currententity = NULL;	//&r_worldentity;
+ 	VectorSubtract( RI.rvp.vieworigin, vec3_origin, tr.modelorg );
+ 	R_TransformFrustum();
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -957,6 +957,16 @@
+ 
+ void D_DrawSpans16( espan_t *pspans );
+ void D_DrawZSpans( espan_t *pspans );
++#if XASH_SOFT_SPAN_HOOK
++// A port that draws the solid surfaces' spans elsewhere, on another core too.
++// R_SolidSpansHook takes the list with the current gradients and surface
++// pixels; false: draw it here. R_SolidSpansFinishHook returns when all lists
++// are drawn. R_SolidSpansReuseHook returns when no list still to be drawn
++// reads surface pixels in the given memory.
++qboolean R_SolidSpansHook( espan_t *pspans );
++void R_SolidSpansFinishHook( void );
++void R_SolidSpansReuseHook( const void *start, int size );
++#endif
+ void Turbulent8( espan_t *pspan );
+ void NonTurbulent8( espan_t *pspan ); // PGM
+ void D_BlendSpans16( espan_t *pspan, int alpha );
+--- a/ref/soft/r_surf.c
++++ b/ref/soft/r_surf.c
+@@ -1283,6 +1283,10 @@
+ 		new->next = sc_rover->next;
+ 	}
+ 
++#if XASH_SOFT_SPAN_HOOK
++	R_SolidSpansReuseHook( new, new->size );
++#endif
++
+ // create a fragment out of any leftovers
+ 	if( new->size - size > 256 )
+ 	{
+@@ -1568,6 +1572,10 @@
+ 		cache->owner = &CACHESPOT( surface )[miplevel];
+ 		cache->mipscale = surfscale;
+ 	}
++#if XASH_SOFT_SPAN_HOOK
++	else
++		R_SolidSpansReuseHook( cache, cache->size );
++#endif
+ 
+ 	if( surface->dlightframe == tr.framecount )
+ 		cache->dlight = 1;
