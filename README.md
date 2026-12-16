@@ -17,9 +17,9 @@ build is configured. This repository adds the badge's platform layer in
   15 in the middle.
 - A level loads in 3 to 7 s.
 - Saving and loading work; saves survive a new build.
-- Opposing Force and Blue Shift load and run their levels (unattended
-  runs, the biggest Opposing Force maps one after another included);
-  a person has played Half-Life only.
+- Opposing Force and Blue Shift play too. A person has played the first
+  levels of all three games; the biggest Opposing Force maps ran one after
+  another in unattended tests.
 - Memory is tight: the game uses almost all of the 32 MB PSRAM.
 - Music plays (MP3, through dr_mp3).
 
