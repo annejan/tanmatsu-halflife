@@ -16,13 +16,15 @@ jobs:
       # licences. Plain lint: with --include-submodules it also reads the
       # libraries inside the engine (mbedtls and others), which have no
       # REUSE headers and are not built into the app.
-      - uses: fsfe/reuse-action@v6
-        with:
-          args: lint
+      # From PyPI, not fsfe/reuse-action: that one pulls from Docker Hub,
+      # which refused GitHub's runners on 2026-12-16 (429).
+      - run: pipx run reuse==6.3.0 lint
 
   build:
     runs-on: ubuntu-latest
-    container: espressif/idf:v6.0.2
+    # Google's mirror of Docker Hub, the same image: Docker Hub refused
+    # GitHub's runners on 2026-12-16 (429 Too Many Requests).
+    container: mirror.gcr.io/espressif/idf:v6.0.2
     steps:
       - uses: actions/checkout@v7
         with:
