@@ -1054,6 +1054,44 @@ claim per run, the app removed from AppFS after each.
   left to try is moving whole jobs (sound mixing) to core 1.
 - Not yet: save and load, and a play by the human, with this build.
 
+### Build 64 (2026-12-16): music on core 1, busy files at -O2
+
+- Music is decoded ahead by a task on core 1 (`hl-music`, `hl_codecs.c`) into
+  a ring of 8192 frames. The engine decodes itself only when the ring is empty.
+- All files in a PAK share one file handle in the engine. The task opens the
+  PAK itself; `hl_fsfile.c` finds where the song is in it.
+- The files that the profile names are built at -O2 (`engine_hot_files`,
+  `ref_hot_files`); the rest stays at -Os. The app is 1885184 bytes.
+- PC check: the same samples as the plain decoder for 8 songs (44 million
+  frames), also with random seeks; address and thread checks clean.
+- Badge: 99.7 % of the music frames came from the task. No sound gaps in play,
+  only while a level loads or the game quits. Sound went from 7.0 to 3.0 % of
+  the engine's core in `ba_canal1`, from 8.9 to 5.2 % in `c2a1`.
+
+### Build 65 (2026-12-17): a model's points are lit only when drawn
+
+- Models were 28 % of play in `c2a1` and 15 % in `ba_canal1`. The engine lit
+  every point of a model before it threw away the triangles that face away.
+  Only 13 to 26 % of the points are used. Patch 0053 lights those only.
+- PC check, old and new drawing side by side: 0 different pixels and depths in
+  eight levels of the three games.
+- Badge, the same script for all builds, one run each, 0 late refreshes:
+
+  | Level | Build 62 | Build 63 | Build 64 | Build 65 |
+  |---|---|---|---|---|
+  | c2a1, standing / turning (fps) | 10.8 / 14.6 | 10.7 / 14.7 | 10.9 / 14.9 | 12.4 / 17.4 |
+  | ba_canal1, whole script (s) | 58 | 53 | 51 | 48 |
+  | of1a1, whole script (s) | 40 | 36 | not run | 33 |
+
+  The build 65 runs of `ba_canal1` and `of1a1` had the profiler off, the
+  earlier ones had it on, so a part of their gain can be the profiler.
+- Save, load and a change to a second level work in Blue Shift (`ba_canal1`,
+  `ba_tram1`) and Opposing Force (`of1a1`, `of4a2`), with no crash and a clean
+  quit. Half-Life itself was not tested for save and load with this build.
+- "Could not load sound ambience/videogame.wav" in `ba_tram1` also comes on
+  the PC: the game data lacks the file.
+- Not yet: a play by the human, and how the music sounds to a person.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1249,3 +1287,5 @@ claim per run, the app removed from AppFS after each.
 
 - Count renderer work on the PC at the badge's own picture size and cache size (SDL's `video.cfg` can override `-width` and `-height`): at 1024x768 the wall cache seemed to overflow in every frame, at 400x240 it did not. Source: tanmatsu-halflife NOTES, build 63. Badge: no. Belongs: port-game `diagnostics.md`, "Test on the host first".
 - A lit palette (light levels by 256 colours, filled at first use, in internal RAM) replaces the palette and colormap reads of a Quake-family wall drawer with one read: 23 to 14 instructions a texel, same pixels. Source: tanmatsu-halflife patch 0051. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
+- The Xash3D filesystem gives all files of a PAK one shared file handle and seeks before each read. A second core that reads from the PAK needs its own `open()` and the file's offset. Source: tanmatsu-halflife `hl_fsfile.c` (7168762). Badge: yes. Belongs: port-game `storage-memory.md`.
+- GoldSrc model drawers light every point before the back-face test; only 13 to 26 % of the points are used. Project first, light when a triangle is drawn: 10.9 to 12.4 fps standing and 14.9 to 17.4 turning in a level full of models. Source: tanmatsu-halflife patch 0053. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
