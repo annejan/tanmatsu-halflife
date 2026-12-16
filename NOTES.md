@@ -15,16 +15,8 @@
 
 ## Questions for the human (open)
 
-Written while the human was away (night of 2026-12-14); work went on
-without the answers.
-
-1. Release: tag v0.1.0 and open the app repository pull request, after a
-   playtest of build 40 or later? The CI binary must go on the badge first.
-2. `extras.pk3` (Xash3D FWGS menu art) is not in the package: part of it is
-   under "Other use not permitted" (touch_default) and CC-BY-NC-SA (logos).
-   Without it the menu has text buttons on grey. Fine for a release?
-3. Pushes are held since 2026-12-15 00:10 (the relayed rule "pushes wait
-   for the human"): push the night's commits?
+None. The three of the night of 2026-12-14 (release, `extras.pk3`, pushes) are
+answered; see "Release 0.1.0".
 
 ## Decisions
 
@@ -882,7 +874,8 @@ claim per run, the app removed from AppFS after each.
   .ovl files and com.annejan.halflife.zip. The human played the CI build:
   "This went perfect . . good enough for a 0.1.0 release".
 - App repository pull request #312 (branch halflife-0.1.0 of the fork, from
-  a worktree; the shared checkout was on another session's branch).
+  a worktree; the shared checkout was on another session's branch). Merged on
+  2026-12-15 at 15:05 UTC (eed3b2f).
 - Answers: the human allowed the deletes of com.annejan.keen v1 for room;
   release without extras.pk3 (it is Xash3D FWGS's own file, not game data);
   the licence route (game code as .ovl assets under LicenseRef-HLSDK) is fine.
