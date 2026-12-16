@@ -101,6 +101,14 @@ int Sys_ArenaOwns(const void* ptr) {
     return arena_of(ptr) != NULL;
 }
 
+// Off unless built with -DHL_ARENA_DUMP=1: the walk over the main heap keeps
+// interrupts off for 18 to 32 ms, and the panel then starts its refresh late,
+// a light-blue blink (build 59: two at each level load of Opposing Force).
+#ifndef HL_ARENA_DUMP
+#define HL_ARENA_DUMP 0
+#endif
+
+#if HL_ARENA_DUMP
 // What still lives in an arena when a big block does not fit. Every live
 // block is one of zone.c's (common/zone.c): a big header (ILP32: the file
 // name at offset 8, the pool at 16, the line at 20, sentinel 0xA1BA at 22)
@@ -247,6 +255,11 @@ static void dump_arena(arena_t* a, size_t wanted) {
     heap_caps_walk(MALLOC_CAP_SPIRAM, dump_main_block, &dump);
     dump_sites("main heap (PSRAM)", &dump);
 }
+#else
+static void dump_arena(const arena_t* a, size_t wanted) {
+    ESP_LOGD(TAG, "%s: no room for %u bytes, to the main heap", a->name, (unsigned)wanted);
+}
+#endif
 
 void* Sys_ArenaAlloc(int index, size_t size) {
     arena_t* a = arena_get(index);
