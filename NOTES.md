@@ -1219,8 +1219,17 @@ claim per run, the app removed from AppFS after each.
 ### Release 0.1.4 (2026-12-17)
 
 - Tag v0.1.4, CI release, build 72's code. App repository pull request #323
-  (revision 5), opened at the human's word while another session had the badge:
-  the CI binary has not run on the badge yet.
+  (revision 5), opened at the human's word while another session had the badge.
+- The badge went off USB during the first copy of the game files (cause not
+  known; it came back on another USB port), which left gearbox.ovl cut off.
+  Copied again later, every file compared byte for byte.
+- The CI files on the badge, unattended: of5a2, of4a2 with a save and load, the
+  level changes to of4a3, back, and again, a save and a load there, clean quit.
+  Both fixes were used in the run.
+- Open: after the console's changelevel2 to of4a2 the engine logs "Too many
+  entities in visible packet list. Ignored 208 entities", on the PC as well.
+  Perhaps only because the command puts the player outside the map, where
+  everything counts as visible; not checked.
 
 ## Lessons for the skill
 
