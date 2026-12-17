@@ -1129,6 +1129,14 @@ claim per run, the app removed from AppFS after each.
   `of1a1`, `c2a1`): shoot at the walls, save, load, three times, then a second
   level and a clean quit. No hang, 0 late refreshes.
 
+### Release 0.1.3 (2026-12-17)
+
+- Tag v0.1.3, CI release. The CI build on the badge: every file compared byte
+  for byte; Blue Shift, three saves and loads, second level, clean quit. The
+  release build has no SD log, but `engine.log` shows the script's lines.
+- App repository pull request #320, still open, now carries 0.1.3 (revision 4).
+- Released at the human's word before a play by hand of builds 63 to 68.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
