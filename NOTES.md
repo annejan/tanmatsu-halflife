@@ -1157,6 +1157,25 @@ claim per run, the app removed from AppFS after each.
 - The *_MISS_CNT counters gave millions a frame, too many for a count of
   misses: not used.
 
+### Build 69 (2026-12-17): the busiest functions run from PSRAM
+
+- 334 functions (220 KB) that take about 95 % of the time in the app's own
+  code (`hot/functions.txt`, made by `tools/hot-functions.py` from the
+  profiles of `c2a1` and `ba_canal1`) are linked to run from `hl_hot_area`, an
+  array in PSRAM. `hot/fill_image.py` puts their bytes in `hl_hot_image`, in
+  flash, after the link; `hl_hot.c`, the first constructor, copies them.
+- ESP-IDF links with --enable-non-contiguous-regions: the first output section
+  that matches an input section gets it, so `.hl_hot` has to come before
+  `.flash.text`. Behind `.ext_ram.bss` it stayed empty.
+- The C library's `mem*` and `str*` stay in flash: ESP-IDF calls them before
+  the copy.
+- The PC can check it: all 3342 calls in the moved code go to the start of a
+  function.
+- Badge, `c2a1`, same script, no profiler, one run each (before: the build with
+  the cache counters, based on build 66): standing 13.2 to 15.1 fps, turning
+  17.1 and 17.8 to 18.1 and 20.8. 0 sound gaps in play, 0 late refreshes,
+  clean quit. 224 KB less PSRAM free.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
