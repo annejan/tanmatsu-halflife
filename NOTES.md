@@ -1186,6 +1186,24 @@ claim per run, the app removed from AppFS after each.
   249 KB free, level 151 KB, image 550 KB. The 512 KB save buffer then fits
   only in the image heap.
 
+### Builds 71 and 72 (2026-12-17): two stops for lack of memory
+
+- Found while testing saves in the biggest Opposing Force levels (of5a2, of4a2:
+  shoot, save, load, then of4a3). The engine stopped with "out of memory" for
+  `cleansuit_scientist.mdl` (543 KB). Build 68, the code of 0.1.3, stops at the
+  same place: the fault is not from the hot functions, and 0.1.3 has it.
+- A walk over all heaps at that moment: 2.2 MB free, the biggest piece 358 KB.
+  strooper.mdl (405 KB) had taken the image heap, the last fallback. 60 sounds
+  held 979 KB of the 1.5 MB sound heap.
+- Build 71 (patch 0057): before the engine gives up, every sound that no
+  channel plays is freed and the allocation is tried again. On the badge of4a3
+  then loads. The save in of4a3 stopped the game next: no 512 KB in one piece.
+- Build 72 (patch 0058): when no heap has room for the save buffer, the
+  renderer lends its surface cache (1 MB), which can be made again at any time;
+  nothing is drawn while a save is made. Not yet run on the badge.
+- A diagnostic that logs inside heap_caps_walk's callback crashes: the heap is
+  locked. Collect in the callback, print after.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a

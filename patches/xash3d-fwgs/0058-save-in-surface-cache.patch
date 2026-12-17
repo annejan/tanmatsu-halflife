@@ -1,0 +1,176 @@
+A save that finds no room uses the renderer's surface cache
+
+Every save and level change needs one block of 512 KB. In Opposing Force's
+of4a3, after of4a2, no heap has that in one piece, and the engine stopped the
+game in the middle of the save. The software renderer's surface cache is 1 MB
+that can be made again at any time, and nothing is drawn while a save is
+made: the renderer lends it. Only when no heap has room.
+
+--- a/engine/common/zone.c
++++ b/engine/common/zone.c
+@@ -252,6 +252,18 @@
+ 	return NULL;
+ }
+ 
++#if XASH_SAVE_IN_SURFCACHE
++// tanmatsu: would Mem_Malloc find room for this block, with all sounds kept?
++qboolean Mem_HasRoom( poolhandle_t poolptr, size_t size );
++qboolean Mem_HasRoom( poolhandle_t poolptr, size_t size )
++{
++	void *ptr = Mem_BlockAllocOnce( Mem_FindPool( poolptr ), sizeof( memheader_t ) + size + sizeof( byte ));
++
++	if( ptr ) Mem_BlockFree( ptr );
++	return ptr != NULL;
++}
++#endif // XASH_SAVE_IN_SURFCACHE
++
+ static const char *Mem_PoolName( poolhandle_t poolptr )
+ {
+ 	if( poolptr > 0 && poolptr <= poolcount && poolchain[poolptr - 1].filename )
+--- a/engine/server/sv_save.c
++++ b/engine/server/sv_save.c
+@@ -697,6 +697,22 @@
+ 	return true;
+ }
+ 
++#if XASH_SAVE_IN_SURFCACHE
++// tanmatsu: when no heap has room for the buffer of a save, the software
++// renderer lends its surface cache. Nothing is drawn while a save is made.
++// lend( size ) gives the memory or NULL, lend( 0 ) gives it back.
++qboolean Mem_HasRoom( poolhandle_t poolptr, size_t size ); // zone.c
++void SV_SetSaveLender( void *(*lend)( size_t size ));
++
++static void *(*save_lend)( size_t size );
++static void *save_lent;
++
++void SV_SetSaveLender( void *(*lend)( size_t size ))
++{
++	save_lend = lend;
++}
++#endif // XASH_SAVE_IN_SURFCACHE
++
+ /*
+ =============
+ SaveInit
+@@ -708,6 +724,17 @@
+ {
+ 	SAVERESTOREDATA	*pSaveData;
+ 
++#if XASH_SAVE_IN_SURFCACHE
++	pSaveData = NULL;
++	if( save_lend && !save_lent && !Mem_HasRoom( host.mempool, sizeof( SAVERESTOREDATA ) + size ))
++	{
++		pSaveData = save_lent = save_lend( sizeof( SAVERESTOREDATA ) + size );
++		Con_Printf( "Save buffer of %s in the surface cache: %s\n", Q_memprint( size ), save_lent ? "yes" : "no" );
++	}
++	if( pSaveData )
++		memset( pSaveData, 0, sizeof( SAVERESTOREDATA ) + size );
++	else
++#endif
+ 	pSaveData = Mem_Calloc( host.mempool, sizeof( SAVERESTOREDATA ) + size );
+ 	pSaveData->pTokens = (char **)Mem_Calloc( host.mempool, tokenCount * sizeof( char* ));
+ 	pSaveData->tokenCount = tokenCount;
+@@ -771,6 +798,14 @@
+ 	}
+ 
+ 	svgame.globals->pSaveData = NULL;
++#if XASH_SAVE_IN_SURFCACHE
++	if( pSaveData == save_lent )
++	{
++		save_lent = NULL;
++		save_lend( 0 );
++		return;
++	}
++#endif
+ 	Mem_Free( pSaveData );
+ }
+ 
+@@ -2112,7 +2147,12 @@
+ 	SV_DeactivateServer ();
+ 
+ 	if( !SV_SpawnServer( level, startspot, background ))
++	{
++#if XASH_SAVE_IN_SURFCACHE
++		SaveFinish( pSaveData ); // the renderer waits for its cache
++#endif
+ 		return;	// ???
++	}
+ 
+ 	if( loadfromsavedgame )
+ 	{
+--- a/ref/soft/r_main.c
++++ b/ref/soft/r_main.c
+@@ -1047,8 +1047,16 @@
+ R_SetupRefParams must be called right before
+ ================
+ */
++#if XASH_SAVE_IN_SURFCACHE
++extern qboolean r_surfcache_lent; // r_surf.c
++#endif
++
+ void GAME_EXPORT R_RenderScene( void )
+ {
++#if XASH_SAVE_IN_SURFCACHE
++	if( r_surfcache_lent )
++		return; // a save is being made in the surface cache
++#endif
+ 	if( !WORLDMODEL && FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))
+ 		gEngfuncs.Host_Error( "%s: NULL worldmodel\n", __func__ );
+ 
+--- a/ref/soft/r_surf.c
++++ b/ref/soft/r_surf.c
+@@ -1291,6 +1291,33 @@
+ #endif // XASH_SOFT_INDEXED_WORLD
+ 
+ // ============================================================================
++#if XASH_SAVE_IN_SURFCACHE
++// tanmatsu: the engine's save code may use the cache's memory while nothing
++// is drawn (sv_save.c). Until it is back, R_RenderScene draws nothing.
++void SV_SetSaveLender( void *(*lend)( size_t size ));
++qboolean r_surfcache_lent;
++
++static void *R_LendSurfaceCache( size_t size )
++{
++	if( !size )
++	{
++		r_surfcache_lent = false;
++		sc_rover = sc_base;
++		sc_base->next = NULL;
++		sc_base->owner = NULL;
++		sc_base->size = sc_size;
++		return NULL;
++	}
++
++	if( !sc_base || r_surfcache_lent || size > sc_size )
++		return NULL;
++
++	D_FlushCaches(); // no surface points into it any more
++	r_surfcache_lent = true;
++	return sc_base;
++}
++#endif // XASH_SAVE_IN_SURFCACHE
++
+ /*
+ ================
+ R_InitCaches
+@@ -1340,6 +1367,9 @@
+ 	sc_base->next = NULL;
+ 	sc_base->owner = NULL;
+ 	sc_base->size = sc_size;
++#if XASH_SAVE_IN_SURFCACHE
++	SV_SetSaveLender( R_LendSurfaceCache );
++#endif
+ }
+ 
+ 
+@@ -1350,6 +1380,10 @@
+ */
+ void D_FlushCaches( void )
+ {
++#if XASH_SAVE_IN_SURFCACHE
++	if( r_surfcache_lent )
++		return; // it was emptied when it was lent
++#endif
+ 	// if newmap, surfaces already freed
+ 	if( !tr.map_unload )
+ 	{

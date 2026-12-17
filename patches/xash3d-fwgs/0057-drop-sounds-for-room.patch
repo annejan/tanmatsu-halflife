@@ -1,0 +1,80 @@
+Drop the idle sounds before giving up on memory
+
+When no heap has room for a block, the engine stops the game. Before that,
+free every sound that no channel plays (they are read again when they are
+played) and try once more.
+
+On the badge, Opposing Force: play, save and load in of4a2, then of4a3.
+cleansuit_scientist.mdl needs 543 KB in one piece. 2.2 MB was free in
+pieces of at most 358 KB, and 60 sounds held 979 KB of the 1.5 MB sound heap.
+
+--- a/engine/client/sound/s_load.c
++++ b/engine/client/sound/s_load.c
+@@ -106,6 +106,28 @@
+ 		oldest->cache = NULL;
+ 	}
+ }
++
++// tanmatsu: zone.c calls this when no heap has room for a block, before it
++// gives up. Every sound that no channel plays goes, except the one that was
++// asked for last: its caller may not have a channel for it yet.
++qboolean S_FreeIdleSounds( void );
++qboolean S_FreeIdleSounds( void )
++{
++	qboolean freed = false;
++
++	for( int i = 0; i < s_numSfx; i++ )
++	{
++		sfx_t *sfx = &s_knownSfx[i];
++
++		if( !sfx->cache || s_lastUsed[i] == s_useClock || !Q_stricmp( sfx->name, "*default" ) || S_SfxInUse( sfx ))
++			continue;
++
++		FS_FreeSound( sfx->cache );
++		sfx->cache = NULL;
++		freed = true;
++	}
++	return freed;
++}
+ #endif // XASH_SOUND_CACHE_LIMIT
+ 
+ /*
+--- a/engine/common/zone.c
++++ b/engine/common/zone.c
+@@ -157,7 +157,11 @@
+ }
+ #endif // XASH_MEM_ARENAS
+ 
+-static void *Mem_BlockAlloc( const mempool_t *pool, size_t size )
++#if XASH_MEM_DROP_SOUNDS
++qboolean S_FreeIdleSounds( void ); // s_load.c
++#endif
++
++static void *Mem_BlockAllocOnce( const mempool_t *pool, size_t size )
+ {
+ #if XASH_MEM_ARENAS
+ 	void *ptr;
+@@ -188,6 +192,23 @@
+ #endif
+ }
+ 
++static void *Mem_BlockAlloc( const mempool_t *pool, size_t size )
++{
++	void *ptr = Mem_BlockAllocOnce( pool, size );
++
++#if XASH_MEM_DROP_SOUNDS
++	// tanmatsu: the sounds that nothing plays can be read again from the card.
++	// A level change in Opposing Force (of4a2 to of4a3) stopped the game for
++	// one model of 543 KB, with 979 KB of sounds in memory.
++	if( ptr == NULL && S_FreeIdleSounds( ))
++	{
++		ptr = Mem_BlockAllocOnce( pool, size );
++		Con_Printf( "No room for %s: dropped the idle sounds, %s\n", Q_memprint( size ), ptr ? "now it fits" : "still no room" );
++	}
++#endif
++	return ptr;
++}
++
+ static void *Mem_BlockRealloc( void *ptr, size_t size )
+ {
+ #if XASH_MEM_ARENAS

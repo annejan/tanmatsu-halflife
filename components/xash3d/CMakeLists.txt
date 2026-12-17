@@ -74,6 +74,10 @@ set(xash_defines
     MAX_SFX=2048
     # 1 MB: build 7 ran out of memory at the first level change (c0a0a)
     "XASH_SOUND_CACHE_LIMIT=(1024*1024)"
+    # No room for a block: the idle sounds go first (patch 0057).
+    XASH_MEM_DROP_SOUNDS=1
+    # No room for the buffer of a save: the surface cache lends it (patch 0058).
+    XASH_SAVE_IN_SURFCACHE=1
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
     # One block for every save and level change. The biggest save of all 229
