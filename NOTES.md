@@ -1134,7 +1134,9 @@ claim per run, the app removed from AppFS after each.
 - Tag v0.1.3, CI release. The CI build on the badge: every file compared byte
   for byte; Blue Shift, three saves and loads, second level, clean quit. The
   release build has no SD log, but `engine.log` shows the script's lines.
-- App repository pull request #320, still open, now carries 0.1.3 (revision 4).
+- App repository: #320 (0.1.2) was merged on 17 December at 01:34, ten minutes
+  before the update was pushed to it. 0.1.3 (revision 4) is #321. Look at a
+  pull request's state right before a push to its branch.
 - Released at the human's word before a play by hand of builds 63 to 68.
 
 ## Lessons for the skill
