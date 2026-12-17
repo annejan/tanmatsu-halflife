@@ -1175,6 +1175,11 @@ claim per run, the app removed from AppFS after each.
   the cache counters, based on build 66): standing 13.2 to 15.1 fps, turning
   17.1 and 17.8 to 18.1 and 20.8. 0 sound gaps in play, 0 late refreshes,
   clean quit. 224 KB less PSRAM free.
+- Badge, Opposing Force, unattended: of5a2, of4a2, of4a3, of3a5 in a row load
+  (4.7 to 5.8 s) and play at 18 to 21 fps while turning; of1a1 with three
+  saves and loads, then of4a2, clean quit. Thinnest in of4a3: main heap
+  249 KB free, level 151 KB, image 550 KB. The 512 KB save buffer then fits
+  only in the image heap.
 
 ## Lessons for the skill
 
