@@ -41,6 +41,10 @@ option(HL_GAME_OVERLAY "Game code from the SD card (<game>.ovl), not in the app"
 # gearbox.ovl 1,524,000 bytes, valve.ovl and bshift.ovl about 1,235,000.
 # What a game leaves free goes to the PSRAM heap (port/hl_overlay.c).
 set(HL_OVERLAY_AREA_KB 1536 CACHE STRING "Size of the PSRAM area for the game code overlay" FORCE)
+# The engine's busiest functions run from PSRAM, not from flash (hot/,
+# port/hl_hot.c). The list is hot/functions.txt; the room for it in flash:
+option(HL_HOT_PSRAM "Run the engine's busiest functions from PSRAM" ON)
+set(HL_HOT_KB 224 CACHE STRING "Room for the functions that run from PSRAM" FORCE)
 if(HL_GAME_OVERLAY)
     set(hl_game_overlay 1)
 else()
@@ -250,6 +254,9 @@ set(port_srcs
 if(HL_GAME_OVERLAY)
     list(APPEND port_srcs port/hl_overlay.c)
 endif()
+if(HL_HOT_PSRAM)
+    list(APPEND port_srcs port/hl_hot.c port/hl_hot_image.c)
+endif()
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
 idf_component_register(
@@ -444,6 +451,33 @@ foreach(name ${static_libs})
 endforeach()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated_library_tables.h CONTENT
     "${externs}struct { const char *name; void *func; } libs[] = {\n${table}{ 0, 0 }\n};\n" @ONLY)
+
+# ---- Hot functions in PSRAM ----
+#
+# hot/functions.txt as input sections of hot/hot.ld.in. The main project's
+# CMakeLists.txt adds the script to the app's link, ahead of ESP-IDF's own,
+# and runs hot/fill_image.py after it.
+if(HL_HOT_PSRAM)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/hot/functions.txt)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HL_HOT_KB=${HL_HOT_KB})
+    file(STRINGS hot/functions.txt hot_lines REGEX "^(engine|maths) ")
+    set(HL_HOT_INPUT "")
+    foreach(line ${hot_lines})
+        string(REGEX REPLACE "^(engine|maths) (.*)$" "\\2" name "${line}")
+        if(line MATCHES "^engine")
+            set(from "*libxash3d.a:*")
+        else()
+            set(from "*libc.a:libm_*")
+        endif()
+        # With the compiler's copies of it (.isra.0, .constprop.0, .part.0)
+        string(APPEND HL_HOT_INPUT
+            "        ${from}(.text.${name} .text.${name}.isra.* .text.${name}.constprop.* .text.${name}.part.* .rodata.${name})\n")
+    endforeach()
+    configure_file(hot/hot.ld.in ${CMAKE_CURRENT_BINARY_DIR}/hot.ld @ONLY)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,-u,hl_hot_load" "-Wl,-u,hl_hot_image")
+    set_property(GLOBAL PROPERTY HL_HOT_SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/hot.ld)
+    set_property(GLOBAL PROPERTY HL_HOT_FILL ${CMAKE_CURRENT_LIST_DIR}/hot/fill_image.py)
+endif()
 
 # ---- The game overlay ----
 #

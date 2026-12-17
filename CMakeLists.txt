@@ -7,6 +7,21 @@ set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/port-kit/components)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(application)
 
+# The engine's busiest functions, linked to run from PSRAM
+# (components/xash3d/hot/). Their bytes go into the app's read-only data
+# right after the link, before the app's image and the overlays are made.
+get_property(hl_hot_script GLOBAL PROPERTY HL_HOT_SCRIPT)
+if(hl_hot_script)
+    idf_build_get_property(exe EXECUTABLE)
+    idf_build_get_property(python PYTHON)
+    get_property(hl_hot_fill GLOBAL PROPERTY HL_HOT_FILL)
+    target_link_options(${exe} PRIVATE "-T" "${hl_hot_script}")
+    set_property(TARGET ${exe} APPEND PROPERTY LINK_DEPENDS ${hl_hot_script} ${hl_hot_fill})
+    add_custom_command(TARGET ${exe} POST_BUILD
+        COMMAND ${python} ${hl_hot_fill} $<TARGET_FILE:${exe}>
+        VERBATIM)
+endif()
+
 # The game overlay (components/xash3d/CMakeLists.txt): linked after the app,
 # against its symbols, to build/<device>/valve.ovl. The app keeps what the
 # game code uses (overlay_externs.rsp), so it is linked after the game

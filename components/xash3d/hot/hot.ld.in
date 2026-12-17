@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The functions of hot/functions.txt, linked to run from hl_hot_area, an
+ * array in PSRAM (port/hl_hot.c). fill_image.py puts their bytes in
+ * hl_hot_image, in flash, after the link; hl_hot.c copies them at the start.
+ * The section has to come before .flash.text: ESP-IDF links with
+ * --enable-non-contiguous-regions, and then the first output section that
+ * matches an input section gets it.
+ */
+SECTIONS
+{
+    .hl_hot hl_hot_area :
+    {
+        _hl_hot_start = ABSOLUTE(.);
+@HL_HOT_INPUT@
+        /* The constants of the engine's float code. */
+        *libxash3d.a:*(.srodata.cst4 .srodata.cst8 .rodata.cst4 .rodata.cst8)
+        . = ALIGN(128);
+        _hl_hot_end = ABSOLUTE(.);
+    }
+}
+INSERT BEFORE .flash.text;
+ASSERT(_hl_hot_start == hl_hot_area, "The hot functions are not at hl_hot_area")
+ASSERT(_hl_hot_end - _hl_hot_start <= @HL_HOT_KB@ * 1024, "The hot functions do not fit: make HL_HOT_KB bigger")
