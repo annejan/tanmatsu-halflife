@@ -11,7 +11,7 @@ build is configured. This repository adds the badge's platform layer in
 `components/xash3d/port/` and `main/`, on
 [tanmatsu-port-kit](https://github.com/annejan/tanmatsu-port-kit).
 
-**Status: version 0.1.4, playable.** Version 0.1.3 is in the app repository since 17 December 2026 ([#321](https://github.com/Nicolai-Electronics/app-repository/pull/321)). On the badge (builds 34 to 72):
+**Status: version 0.1.4, playable.** Version 0.1.3 is in the app repository since 17 December 2026 ([#321](https://github.com/Nicolai-Electronics/app-repository/pull/321)); the update to 0.1.4 is [#323](https://github.com/Nicolai-Electronics/app-repository/pull/323). On the badge (builds 34 to 72):
 
 - A new game plays from the tram ride on at 8 to 22 frames a second,
   15 in the middle.

@@ -1216,6 +1216,12 @@ claim per run, the app removed from AppFS after each.
 - A diagnostic that logs inside heap_caps_walk's callback crashes: the heap is
   locked. Collect in the callback, print after.
 
+### Release 0.1.4 (2026-12-17)
+
+- Tag v0.1.4, CI release, build 72's code. App repository pull request #323
+  (revision 5), opened at the human's word while another session had the badge:
+  the CI binary has not run on the badge yet.
+
 ## Lessons for the skill
 
 - Code in flash is slow when the instruction cache is too small for the frame:
