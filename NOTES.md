@@ -1139,6 +1139,24 @@ claim per run, the app removed from AppFS after each.
   pull request's state right before a push to its branch.
 - Released at the human's word before a play by hand of builds 63 to 68.
 
+### What code in flash costs (2026-12-17, a measurement, no build)
+
+- A temporary build read the chip's cache counters and timed one cache line of
+  128 bytes: 1305 cycles from flash (80 MHz, 4 lines), 187 from PSRAM.
+- `c2a1`, standing still at 13.2 fps: core 0 fetches about 4400 code lines a
+  frame from outside the L2 cache (CACHE_L2_IBUS0_ACS_NXTLVL_RD_CNT). If all
+  came from flash, that is 5.8 of the frame's 27 million cycles. In PSRAM it
+  would be 0.8: at most about 18 % of the frame to win. The real part is
+  smaller, because the game code (`.ovl`) is in PSRAM already; the counter
+  does not tell the two apart.
+- ESP-IDF's SPIRAM_XIP_FROM_PSRAM links the app at PSRAM addresses, which the
+  launcher's bootloader does not load. All code is 1.4 MB, and the biggest
+  Opposing Force level leaves 454 KB of PSRAM. So: only the hot functions, in
+  a section linked for PSRAM, kept in flash and copied at the start. They
+  cannot go in the .ovl files: engine code is GPL, the game code is not.
+- The *_MISS_CNT counters gave millions a frame, too many for a count of
+  misses: not used.
+
 ## Lessons for the skill
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
@@ -1339,3 +1357,4 @@ claim per run, the app removed from AppFS after each.
 - Soft double maths hides in the profile: the ESP32-P4 takes `__muldf3` and friends from ROM, which the app's ELF cannot name. Count the calls in `objdump -d` and name ROM addresses with `esp32p4_rev0_rom.elf`. Source: tanmatsu-halflife NOTES, build 66. Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
 - A force-included C header with `_Generic((x), float: sqrtf, default: sqrt)(x)` moves old C code to float maths and leaves real doubles (clocks) alone; add `-fno-math-errno` for the bare `fsqrt.s`. c2a1 standing still: 12.4 to 13.2 fps. Source: tanmatsu-halflife `port/hl_float_c.h`. Badge: yes. Belongs: port-game `scaffold/patching.md`.
 - A save of the level being played keeps the world model: whatever the renderer clears "for a new map" must also be cleared on the surfaces, or they point into an emptied pool. Test save and load twice in the same level, after shooting at the walls. Source: tanmatsu-halflife patch 0056. Badge: the hang, yes. Belongs: port-game `symptoms/` (stalls) and `playtest.md`, "Unattended runs".
+- A code line that misses the L2 cache costs 1305 cycles from flash and 187 from PSRAM (128 bytes, 360 MHz, 200 MHz PSRAM). With a flat profile and a big engine, look there: CACHE_L2_IBUS0_ACS_NXTLVL_RD_CNT counts the lines. Source: tanmatsu-halflife NOTES, "What code in flash costs". Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
