@@ -1169,6 +1169,11 @@ claim per run, the app removed from AppFS after each.
   `.flash.text`. Behind `.ext_ram.bss` it stayed empty.
 - The C library's `mem*` and `str*` stay in flash: ESP-IDF calls them before
   the copy.
+- From the GTA 3 port, which took the method over: the C++ library's own
+  constructors have priority 90, ahead of constructor(101), and can reach
+  moved code through a virtual table. Here none of the 114 virtual tables
+  points into the moved code. Build 70 puts the copy at `.init_array.00010`
+  all the same.
 - The PC can check it: all 3342 calls in the moved code go to the start of a
   function.
 - Badge, `c2a1`, same script, no profiler, one run each (before: the build with
