@@ -1201,6 +1201,10 @@ claim per run, the app removed from AppFS after each.
 - Build 72 (patch 0058): when no heap has room for the save buffer, the
   renderer lends its surface cache (1 MB), which can be made again at any time;
   nothing is drawn while a save is made. Not yet run on the badge.
+- PC, with every save forced into the surface cache: 24 of 24 saves and loads
+  in c2a1, of4a3, ba_canal1 and of4a2; level changes of4a2, of4a3, of4a2, of4a3
+  and c1a0, c1a0d, c1a0 with a save and load after. of4a2 to of4a3 is a level
+  change of the real game, so a player of 0.1.0 to 0.1.3 can meet this stop.
 - A diagnostic that logs inside heap_caps_walk's callback crashes: the heap is
   locked. Collect in the callback, print after.
 
