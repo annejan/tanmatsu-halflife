@@ -1209,13 +1209,29 @@ claim per run, the app removed from AppFS after each.
   level changes to of4a3, back, and to of4a3 again, a save and a load there,
   clean quit. of4a3 dropped the idle sounds both times, and three save buffers
   came from the surface cache. Thinnest main heap 148 KB. Half-Life: three
-  saves and loads in c2a1 and a second level pass. Blue Shift has not run on
-  the badge since build 68.
+  saves and loads in c2a1 and a second level pass. Blue Shift: three
+  saves and loads in ba_canal1, then ba_tram1, clean quit; no allocation
+  failed there (thinnest main heap 1.4 MB, level heap 2.0 MB).
 - Build 72 is on the badge for the human to play.
 - A diagnostic that logs inside heap_caps_walk's callback crashes: the heap is
   locked. Collect in the callback, print after.
 
 ## Lessons for the skill
+
+- Code in flash is slow when the instruction cache is too small for the frame:
+  a line miss costs 1305 cycles from flash and 187 from PSRAM. Linking the
+  334 busiest functions (220 KB) at a PSRAM address and copying them there in
+  the first constructor gave 13.2 to 15.1 fps standing in c2a1. The output
+  section must be `INSERT BEFORE .flash.text`, because ESP-IDF links with
+  `--enable-non-contiguous-regions`; the copy must run before the C++
+  library's constructors (`.init_array.00010`). Source: ad46881, 55fe603.
+  Badge: yes. Belongs: symptoms/6-slow.md.
+- Before giving up on an allocation, drop what can be loaded again (idle
+  sounds) and try once more; lend a renderer's surface cache to a short-lived
+  big buffer, such as a save. Source: patches 0057 and 0058. Badge: yes.
+  Belongs: storage-memory.md.
+- A callback of heap_caps_walk must not log: collect first, print after.
+  Badge: yes, it crashed. Belongs: diagnostics.md.
 
 - Quake-family software renderers: the spans of opaque surfaces never share a
   pixel, so a second core can draw them with no locks. Two waits are needed:
