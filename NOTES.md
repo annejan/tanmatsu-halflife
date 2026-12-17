@@ -1125,6 +1125,9 @@ claim per run, the app removed from AppFS after each.
 - PC, with upstream's decal code: shoot at the walls, save, load. Four levels
   of the three games hung within two loads, and so did the badge's own save.
   With patch 0056 six loads pass in each of the four levels.
+- Badge, debug build of 0.1.3, unattended, all three games (`ba_canal1`,
+  `of1a1`, `c2a1`): shoot at the walls, save, load, three times, then a second
+  level and a clean quit. No hang, 0 late refreshes.
 
 ## Lessons for the skill
 
