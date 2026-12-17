@@ -1205,6 +1205,13 @@ claim per run, the app removed from AppFS after each.
   in c2a1, of4a3, ba_canal1 and of4a2; level changes of4a2, of4a3, of4a2, of4a3
   and c1a0, c1a0d, c1a0 with a save and load after. of4a2 to of4a3 is a level
   change of the real game, so a player of 0.1.0 to 0.1.3 can meet this stop.
+- Badge, build 72, unattended: of5a2, of4a2 with a save and load, then the
+  level changes to of4a3, back, and to of4a3 again, a save and a load there,
+  clean quit. of4a3 dropped the idle sounds both times, and three save buffers
+  came from the surface cache. Thinnest main heap 148 KB. Half-Life: three
+  saves and loads in c2a1 and a second level pass. Blue Shift has not run on
+  the badge since build 68.
+- Build 72 is on the badge for the human to play.
 - A diagnostic that logs inside heap_caps_walk's callback crashes: the heap is
   locked. Collect in the callback, print after.
 
