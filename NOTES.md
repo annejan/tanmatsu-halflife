@@ -1268,13 +1268,28 @@ Measurements only; the game is not changed. Debug builds only.
   | Standing still | 12.4 to 13.4 % | 0 to 0.1 % | 0.5 to 0.9 % | 0 to 0.1 % | 41 % |
   | Turning | 1.4 % | 1.0 to 1.2 % | 6.6 to 9.4 % | 0.4 to 0.6 % | 24 % |
 
-  Core 0 does not sit idle: while it waits it draws lists itself. But
-  during the wall pass core 1 is the limit, and outside it core 1 is half
-  idle. More speed needs core 1 to draw while core 0 does other work. Either
-  the end of the wall pass must not wait (the models' set-up, before they
-  draw pixels, could run meanwhile; the span lists then need memory off the
-  stack of `R_ScanEdges`), or more work that is not drawing must go to core 1
-  (sound mixing, 3.8 %).
+  Core 0 does not sit idle: while it waits it draws lists itself. During the
+  wall pass both cores are busy; outside it core 1 is half idle.
+- Read in the source, not tried: not waiting at the end of the wall pass would
+  gain little. After `R_EdgeDrawing` only a sound update and the set-up of the
+  first model come before something writes pixels or reads the depth buffer.
+- So more speed needs work that is not drawing on core 1. The candidate is
+  sound mixing (3.8 %). The server and the game code (about 20 %) share too
+  many globals with the client to move safely.
+
+### Patch 0059 and build 75 (2026-12-18): no 32 KB memset for each packet
+
+- `Netchan_TransmitBits` clears only the spare bits of a packet's last byte.
+  The bit writer keeps the bits it does not write, so the packet does not
+  depend on what the buffer held. Upstream does not keep the spare bits zero
+  either, and the reader ignores them.
+- A static buffer, cleared as far as the last packet wrote, would do the same
+  but takes 32 KB of PSRAM that the biggest Opposing Force levels need.
+- PC check: `tools/packettest`, 200,000 packets of random writes, a zeroed
+  buffer against one of 0xFF bytes: every packet bit the same. A play with
+  saves, loads and level changes on 0xFF buffers also ran clean, but that
+  proves little: it ran clean without the clearing of the last byte too.
+- The gain (1 %) is too small to see in one run.
 
 ## Lessons for the skill
 
