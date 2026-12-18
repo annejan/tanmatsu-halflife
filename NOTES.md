@@ -1226,10 +1226,17 @@ claim per run, the app removed from AppFS after each.
 - The CI files on the badge, unattended: of5a2, of4a2 with a save and load, the
   level changes to of4a3, back, and again, a save and a load there, clean quit.
   Both fixes were used in the run.
-- Open: after the console's changelevel2 to of4a2 the engine logs "Too many
-  entities in visible packet list. Ignored 208 entities", on the PC as well.
-  Perhaps only because the command puts the player outside the map, where
-  everything counts as visible; not checked.
+- After the console's changelevel2 to of4a2 the engine logs "Too many
+  entities in visible packet list. Ignored 208 entities". XASH_LOW_MEMORY=2
+  sends at most 127 entities a frame (Half-Life: 256). Checked on the PC with
+  a print of the player's place: the command left the player inside a wall
+  (contents -2, solid), from where everything counts as visible. The same for
+  of1a1 after `changelevel2 of1a1 of1a1`; the intro played to its end reaches
+  of1a1 with no entity dropped. Of the 230 maps of the earlier scan, started
+  at their own start, only `disposal` (not a campaign level) goes over: 230
+  visible. So no change. A higher limit costs 348 bytes an entity three
+  times over (the frame list and both rings, 4 x 32 now), about 134 KB for
+  256, which of4a3 does not have.
 
 ## Lessons for the skill
 
