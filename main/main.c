@@ -485,6 +485,9 @@ void app_main(void) {
         mkdir(DATA_DIR, 0777);
         tpk_sdlog_start(DATA_DIR "/log.txt", DATA_DIR "/log.old.txt");
     }
+#if CONFIG_LOG_DEFAULT_LEVEL_WARN
+    esp_log_level_set("*", ESP_LOG_INFO);  // SMALL=1: only our own info lines are compiled in
+#endif
     esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
 
     const esp_app_desc_t* app = esp_app_get_description();

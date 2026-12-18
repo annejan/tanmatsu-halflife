@@ -7,6 +7,27 @@ set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/port-kit/components)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(application)
 
+# make build SMALL=1 (sdkconfigs/small): no log texts from ESP-IDF and the
+# other components (about 70 KB), info lines from our own.
+idf_build_get_property(hl_sdkconfig_defaults SDKCONFIG_DEFAULTS)
+if("${hl_sdkconfig_defaults}" MATCHES "sdkconfigs/small")
+    set(hl_own main xash3d tpk_display tpk_audio tpk_sdlog tpk_crashlog tpk_profiler)
+    idf_build_get_property(hl_components BUILD_COMPONENTS)
+    foreach(component ${hl_components})
+        idf_component_get_property(lib ${component} COMPONENT_LIB)
+        idf_component_get_property(name ${component} COMPONENT_NAME)
+        get_target_property(type ${lib} TYPE)
+        if(type STREQUAL "INTERFACE_LIBRARY")
+            continue()
+        endif()
+        if(name IN_LIST hl_own)
+            target_compile_definitions(${lib} PRIVATE LOG_LOCAL_LEVEL=ESP_LOG_INFO)
+        else()
+            target_compile_definitions(${lib} PRIVATE LOG_LOCAL_LEVEL=ESP_LOG_NONE)
+        endif()
+    endforeach()
+endif()
+
 # The engine's busiest functions, linked to run from PSRAM
 # (components/xash3d/hot/). Their bytes go into the app's read-only data
 # right after the link, before the app's image and the overlays are made.

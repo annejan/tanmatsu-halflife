@@ -1330,6 +1330,11 @@ Measurements only; the game is not changed. Debug builds only.
   sound gaps. Half-Life itself ran with the debug build only.
 - The debug build needs 29 pages of AppFS, the release build 27. With Unreal
   at 2851K there is room for 28.
+- `make build SMALL=1` (`sdkconfigs/small`, `build/tanmatsu-small`): the debug
+  build with the log texts of our own components only, 27 pages. ESP-IDF's
+  errors are silent in it: for measurements, not for finding a fault.
+- 0.1.4 is in the app repository: pull request 323 is merged (seen on
+  2026-12-18).
 - `hl_mark <name>` (debug builds) logs the frames and the time since the last
   mark: two settings in turns within one run show a difference of 2 %, which
   two runs do not.

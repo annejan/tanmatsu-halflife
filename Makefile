@@ -23,6 +23,13 @@ ifeq ($(RELEASE), 1)
 VARIANT := -release
 VARIANT_SDKCONFIG := ;sdkconfigs/release
 endif
+# SMALL=1: the debug build without ESP-IDF's own info texts, for a badge whose
+# AppFS has no room for the debug build. For measurements (tools/badgerun).
+SMALL ?= 0
+ifeq ($(SMALL), 1)
+VARIANT := -small
+VARIANT_SDKCONFIG := ;sdkconfigs/small
+endif
 IDF_VERSION ?= v6.0.2
 BUILD ?= build/$(DEVICE)$(VARIANT)
 SDKCONFIG_DEFAULTS ?= sdkconfigs/general;sdkconfigs/$(DEVICE)$(VARIANT_SDKCONFIG)
