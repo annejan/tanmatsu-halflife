@@ -1238,6 +1238,44 @@ claim per run, the app removed from AppFS after each.
   times over (the frame list and both rings, 4 x 32 now), about 134 KB for
   256, which of4a3 does not have.
 
+### Builds 73 and 74 (2026-12-18): where the time goes now
+
+Measurements only; the game is not changed. Debug builds only.
+
+- Profile of build 72 in `c2a1` (same script as before, play part only, core 0):
+  renderer 42 %, wall spans 12.5 %, server 11.5 %, game code 7 %, client
+  4.6 %, `memset`/`memcpy` in the chip's ROM 4 %, sound 3.8 %, network 3 %.
+  No single function is above 9 %. The biggest single item that is not drawing
+  is `Netchan_TransmitBits`, which clears its 32 KB send buffer for each
+  packet (1 %). `UTIL_EntitiesInBox` (every monster looks at every entity) is
+  2 %.
+- The profiler shows ROM code as "??". The callers name it: `memset`/`memcpy`.
+- Build 73: debug builds have FreeRTOS run-time statistics
+  (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, not in release builds). The
+  heartbeat prints a `load:` line: idle time of each core and the busiest
+  tasks.
+- Badge, `c2a1`, 15 fps standing still and 21 fps turning: core 0 is 99 %
+  busy (`hl-engine`). Core 1 is 41 to 58 % idle: `hl-spans` 15 to 24 %,
+  `hl-blit` 16 to 23 %, `hl-music` 7 %.
+- Power management is on (`CONFIG_PM_DFS_INIT_AUTO`, lowest clock 40 MHz),
+  but the display driver holds `ESP_PM_CPU_FREQ_MAX` all the time
+  (`esp_lcd_panel_dpi.c`), so the CPU never slows down.
+- Build 74: `hl_spans.c` counts the cycles that core 0 spends with the span
+  queue, and the heartbeat prints a `spans:` line. In `c2a1`:
+
+  | | Queue full | Surface pixels in use | End of walls, helping | End of walls, waiting | Lists drawn by core 0 |
+  |---|---|---|---|---|---|
+  | Standing still | 12.4 to 13.4 % | 0 to 0.1 % | 0.5 to 0.9 % | 0 to 0.1 % | 41 % |
+  | Turning | 1.4 % | 1.0 to 1.2 % | 6.6 to 9.4 % | 0.4 to 0.6 % | 24 % |
+
+  Core 0 does not sit idle: while it waits it draws lists itself. But
+  during the wall pass core 1 is the limit, and outside it core 1 is half
+  idle. More speed needs core 1 to draw while core 0 does other work. Either
+  the end of the wall pass must not wait (the models' set-up, before they
+  draw pixels, could run meanwhile; the span lists then need memory off the
+  stack of `R_ScanEdges`), or more work that is not drawing must go to core 1
+  (sound mixing, 3.8 %).
+
 ## Lessons for the skill
 
 - Code in flash is slow when the instruction cache is too small for the frame:
@@ -1454,3 +1492,6 @@ claim per run, the app removed from AppFS after each.
 - A force-included C header with `_Generic((x), float: sqrtf, default: sqrt)(x)` moves old C code to float maths and leaves real doubles (clocks) alone; add `-fno-math-errno` for the bare `fsqrt.s`. c2a1 standing still: 12.4 to 13.2 fps. Source: tanmatsu-halflife `port/hl_float_c.h`. Badge: yes. Belongs: port-game `scaffold/patching.md`.
 - A save of the level being played keeps the world model: whatever the renderer clears "for a new map" must also be cleared on the surfaces, or they point into an emptied pool. Test save and load twice in the same level, after shooting at the walls. Source: tanmatsu-halflife patch 0056. Badge: the hang, yes. Belongs: port-game `symptoms/` (stalls) and `playtest.md`, "Unattended runs".
 - A code line that misses the L2 cache costs 1305 cycles from flash and 187 from PSRAM (128 bytes, 360 MHz, 200 MHz PSRAM). With a flat profile and a big engine, look there: CACHE_L2_IBUS0_ACS_NXTLVL_RD_CNT counts the lines. Source: tanmatsu-halflife NOTES, "What code in flash costs". Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
+- FreeRTOS run-time statistics (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, `uxTaskGetSystemState`) give each core's idle time from the IDLE0 and IDLE1 tasks: one heartbeat line showed core 0 at 99 % and core 1 half idle, which a sampling profiler of one task cannot show. Source: tanmatsu-halflife `main/main.c` `task_load_log()`, build 73. Badge: yes. Belongs: port-game `diagnostics.md`.
+- With `CONFIG_PM_ENABLE` and automatic DFS the CPU may run at 40 MHz when idle, but the MIPI DPI panel driver holds `ESP_PM_CPU_FREQ_MAX` as long as the panel exists (ESP-IDF `esp_lcd_panel_dpi.c`), so a Tanmatsu app with the display on always runs at full clock. Badge: no (source only). Belongs: tanmatsu `conventions.md`.
+- The tpk profiler names ROM code "??": `memset` and `memcpy` run from the chip's ROM (0x4fc1xxxx), and the ESP-IDF ROM linker scripts do not list them. Look at the return address to find the caller. Source: tanmatsu-halflife build 72 profile. Badge: yes. Belongs: port-game `diagnostics.md`.

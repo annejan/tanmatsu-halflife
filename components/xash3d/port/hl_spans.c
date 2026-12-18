@@ -187,6 +187,17 @@ static bool help(void) {
 #define SPAN_TASK_PRIORITY 3
 #define SPAN_TASK_STACK    2560
 
+// Debug builds: where the engine's core spends its time with the queue,
+// in CPU cycles, and how many lists it drew itself (main.c prints them).
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+#include "esp_cpu.h"
+enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED, SC_COUNT };
+extern uint32_t hl_spans_counts[SC_COUNT];
+#define SC_NOW()       esp_cpu_get_cycle_count()
+#define SC_ADD(i, n)   (hl_spans_counts[i] += (uint32_t)(n))
+#define SPAN_STATS     1
+#endif
+
 static TaskHandle_t       task;
 static bool               task_failed;
 static DRAM_ATTR uint32_t frame_open;  // 1 while D_DrawSurfaces pushes: do not sleep
@@ -226,18 +237,31 @@ static void wake(void) {}
 static void rest(void) {}
 #endif
 
+#ifndef SPAN_STATS
+#define SC_NOW()     0u
+#define SC_ADD(i, n) ((void)(n))
+enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED };
+#endif
+
 static void wait_for(const span_job_t* j) {
     while (__atomic_load_n(&j->busy, __ATOMIC_ACQUIRE)) {
-        help();
+        if (help()) {
+            SC_ADD(SC_HELPED, 1);
+        }
     }
 }
 
 static void finish(void) {
+    const uint32_t t0 = SC_NOW();
     while (help()) {
+        SC_ADD(SC_HELPED, 1);
     }
+    const uint32_t t1 = SC_NOW();
     for (; oldest != pushed; oldest++) {
         wait_for(&jobs[oldest % JOBS]);
     }
+    SC_ADD(SC_FINISH_HELP, t1 - t0);
+    SC_ADD(SC_FINISH_SPIN, SC_NOW() - t1);
 }
 
 qboolean R_SolidSpansHook(espan_t* spans) {
@@ -246,9 +270,12 @@ qboolean R_SolidSpansHook(espan_t* spans) {
     }
     span_job_t* j = &jobs[pushed % JOBS];
     if (pushed - oldest == JOBS) {
+        const uint32_t t0 = SC_NOW();
         wait_for(j);  // the oldest one
         oldest++;
+        SC_ADD(SC_FULL, SC_NOW() - t0);
     }
+    SC_ADD(SC_PUSHED, 1);
     *j = (span_job_t){
         .spans       = spans,
         .texels      = cacheblock,
@@ -288,6 +315,7 @@ void R_SolidSpansFinishHook(void) {
 
 // The surface cache is about to write to [start, start + size).
 void R_SolidSpansReuseHook(const void* start, int size) {
+    const uint32_t  t0  = SC_NOW();
     const uintptr_t low = (uintptr_t)start, high = low + size;
     while (oldest != pushed && !__atomic_load_n(&jobs[oldest % JOBS].busy, __ATOMIC_ACQUIRE)) {
         oldest++;
@@ -299,4 +327,5 @@ void R_SolidSpansReuseHook(const void* start, int size) {
             wait_for(j);
         }
     }
+    SC_ADD(SC_REUSE, SC_NOW() - t0);
 }

@@ -347,6 +347,71 @@ static void engine_task(void* arg) {
     hl_leave();
 }
 
+// Written by port/hl_spans.c (debug builds): cycles of the engine's core
+// waiting for a full queue, for surface pixels still in use, helping and
+// spinning at the end of the walls; lists pushed; lists it drew itself.
+uint32_t hl_spans_counts[6];
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+// Debug builds: how busy each task and each core was since the last line,
+// from FreeRTOS's run-time counters (esp_timer microseconds). The busiest
+// tasks in % of one core; the cores' idle time from IDLE0 and IDLE1.
+static void task_load_log(void) {
+    enum { MAX_TASKS = 48 };
+    static TaskStatus_t  now[MAX_TASKS];
+    static TaskHandle_t  last_task[MAX_TASKS];
+    static uint32_t      last_time[MAX_TASKS];
+    static int           last_count;
+    static uint32_t      last_total;
+    uint32_t             total = 0;
+    const int            count = (int)uxTaskGetSystemState(now, MAX_TASKS, &total);
+    const uint32_t       span  = total - last_total;
+    if (last_total != 0 && span > 0) {
+        char line[200];
+        int  len = 0;
+        // the delta of each task, then the six biggest
+        uint32_t delta[MAX_TASKS];
+        for (int i = 0; i < count; i++) {
+            delta[i] = 0;
+            for (int j = 0; j < last_count; j++) {
+                if (last_task[j] == now[i].xHandle) {
+                    delta[i] = now[i].ulRunTimeCounter - last_time[j];
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            if (strncmp(now[i].pcTaskName, "IDLE", 4) == 0) {
+                len += snprintf(line + len, sizeof(line) - len, "%s %lu%%, ", now[i].pcTaskName,
+                                (unsigned long)((uint64_t)delta[i] * 100 / span));
+            }
+        }
+        for (int k = 0; k < 6 && len < (int)sizeof(line) - 30; k++) {
+            int best = -1;
+            for (int i = 0; i < count; i++) {
+                if (strncmp(now[i].pcTaskName, "IDLE", 4) != 0 && delta[i] > 0 &&
+                    (best < 0 || delta[i] > delta[best])) {
+                    best = i;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            len += snprintf(line + len, sizeof(line) - len, "%s %lu%%%s", now[best].pcTaskName,
+                            (unsigned long)((uint64_t)delta[best] * 100 / span), k < 5 ? ", " : "");
+            delta[best] = 0;
+        }
+        ESP_LOGI(TAG, "load: %s", line);
+    }
+    for (int i = 0; i < count; i++) {
+        last_task[i] = now[i].xHandle;
+        last_time[i] = now[i].ulRunTimeCounter;
+    }
+    last_count = count;
+    last_total = total;
+}
+#endif
+
 static void heartbeat(void) {
     unsigned last_frames = 0;
     uint32_t last_shown  = 0;
@@ -393,6 +458,23 @@ static void heartbeat(void) {
                  (unsigned long)music_engine);
 #if !CONFIG_LOG_DEFAULT_LEVEL_NONE
         refresh_watch_log();
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        task_load_log();
+#endif
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+        {
+            static uint32_t last[6];
+            uint32_t        d[6];
+            for (int i = 0; i < 6; i++) {
+                d[i]    = hl_spans_counts[i] - last[i];
+                last[i] = hl_spans_counts[i];
+            }
+            // cycles at 360 MHz in % of the interval
+            const float cyc = secs * 360e6f / 100.0f;
+            ESP_LOGI(TAG, "spans: full %.1f%%, reuse %.1f%%, end help %.1f%% spin %.1f%%; %lu lists, %lu by core 0",
+                     d[0] / cyc, d[1] / cyc, d[2] / cyc, d[3] / cyc, (unsigned long)d[4], (unsigned long)d[5]);
+        }
 #endif
         last_frames = frames;
         last_shown  = shown.presented;
