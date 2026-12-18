@@ -104,7 +104,7 @@ that is freed or replaced waits too.
  	{
 --- a/ref/soft/r_local.h
 +++ b/ref/soft/r_local.h
-@@ -967,6 +967,22 @@
+@@ -967,6 +967,23 @@
  void R_SolidSpansFinishHook( void );
  void R_SolidSpansReuseHook( const void *start, int size );
  #endif
@@ -114,22 +114,23 @@ that is freed or replaced waits too.
 +// frame; then the walls' spans stay valid until the models are drawn and
 +// D_DrawSurfaces does not wait for them. R_TriangleHook takes the triangle in
 +// aliastriangleparms; false: draw it here (the hook has waited for the rest).
-+// Between R_TrianglesBeginHook and R_TrianglesEndHook only R_DrawTriangle
-+// writes the picture; R_TrianglesEndHook and R_SolidSpansFinishHook return
++// R_TrianglesBeginHook lends the port the span memory that the walls left free.
++// Until R_TrianglesEndHook only R_DrawTriangle writes the picture; R_TrianglesEndHook and R_SolidSpansFinishHook return
 +// when the walls and all triangles are drawn.
 +qboolean R_SceneSplitHook( void );
-+void R_TrianglesBeginHook( void );
++void R_TrianglesBeginHook( void *memory, size_t size );
 +void R_TrianglesEndHook( void );
 +qboolean R_TriangleHook( void );
 +extern espan_t *r_scene_spans; // MAXSPANS, while a scene is drawn this way
 +extern qboolean r_keep_spans;
++extern espan_t *span_p; // the next free span
 +#endif
  void Turbulent8( espan_t *pspan );
  void NonTurbulent8( espan_t *pspan ); // PGM
  void D_BlendSpans16( espan_t *pspan, int alpha );
 --- a/ref/soft/r_main.c
 +++ b/ref/soft/r_main.c
-@@ -504,6 +504,11 @@
+@@ -504,6 +504,21 @@
  R_DrawEntitiesOnList
  =============
  */
@@ -138,20 +139,30 @@ that is freed or replaced waits too.
 +qboolean r_keep_spans;
 +#endif
 +
++#if XASH_SOFT_TRIANGLE_HOOK
++static void R_TrianglesBegin( void )
++{
++	if( r_scene_spans && span_p >= r_scene_spans && span_p < r_scene_spans + MAXSPANS )
++		R_TrianglesBeginHook( span_p, ( r_scene_spans + MAXSPANS - span_p ) * sizeof( espan_t ));
++	else
++		R_TrianglesBeginHook( NULL, 0 );
++}
++#endif
++
  static void R_DrawEntitiesOnList( void )
  {
  	// extern int d_aflatcolor;
-@@ -513,6 +518,9 @@
+@@ -513,6 +528,9 @@
  	// RI.currententity = CL_GetEntityByIndex(0);
  	d_pdrawspans = R_PolysetFillSpans8;
  	GL_SetRenderMode( kRenderNormal );
 +#if XASH_SOFT_TRIANGLE_HOOK
-+	R_TrianglesBeginHook();
++	R_TrianglesBegin();
 +#endif
  	// first draw solid entities
  	for( int i = 0; i < tr.draw_list->num_solid_entities && !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ); i++ )
  	{
-@@ -526,6 +534,9 @@
+@@ -526,6 +544,9 @@
  		switch( RI.currentmodel->type )
  		{
  		case mod_brush:
@@ -161,7 +172,7 @@ that is freed or replaced waits too.
  			R_DrawBrushModel( RI.currententity );
  			break;
  		case mod_alias:
-@@ -540,6 +551,9 @@
+@@ -540,6 +561,9 @@
  		}
  	}
  
@@ -171,13 +182,13 @@ that is freed or replaced waits too.
  	R_SetUpWorldTransform();
  	// draw sprites seperately, because of alpha blending
  	for( int i = 0; i < tr.draw_list->num_solid_entities && !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ); i++ )
-@@ -619,7 +633,15 @@
+@@ -619,7 +643,15 @@
  	GL_SetRenderMode( kRenderNormal );
  	R_SetUpWorldTransform();
  	if( !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ))
 +	{
 +#if XASH_SOFT_TRIANGLE_HOOK
-+		R_TrianglesBeginHook();
++		R_TrianglesBegin();
 +#endif
  		R_DrawViewModel();
 +#if XASH_SOFT_TRIANGLE_HOOK
@@ -187,21 +198,21 @@ that is freed or replaced waits too.
  	gEngfuncs.CL_ExtraUpdate();
  
  }
-@@ -1004,7 +1026,13 @@
+@@ -1004,7 +1036,13 @@
  	R_DrawBEntitiesOnList();
  
  	// display all edges
 +#if XASH_SOFT_TRIANGLE_HOOK
 +	r_keep_spans = r_scene_spans != NULL;
-+	R_ScanEdges();
+ 	R_ScanEdges();
 +	r_keep_spans = false;
 +#else
- 	R_ScanEdges();
++	R_ScanEdges();
 +#endif
  }
  
  /*
-@@ -1051,6 +1079,21 @@
+@@ -1051,6 +1089,21 @@
  extern qboolean r_surfcache_lent; // r_surf.c
  #endif
  
@@ -223,7 +234,7 @@ that is freed or replaced waits too.
  void GAME_EXPORT R_RenderScene( void )
  {
  #if XASH_SAVE_IN_SURFCACHE
-@@ -1089,11 +1132,18 @@
+@@ -1089,11 +1142,18 @@
  	R_MarkLeaves();
  	// R_PushDlights (r_worldmodel); ??
  	// R_DrawWorld();

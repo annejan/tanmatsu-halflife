@@ -9,8 +9,10 @@
 #define HL_TRIANGLE_ROWS 256  // the highest picture
 
 typedef struct {
-    int             vertex[3][6];  // u, v, s, t, light, 1/z
-    affinetridesc_t skin;
+    int            vertex[3][6];  // u, v, s, t, light, 1/z
+    void*          skin;
+    const pixel_t* palette;
+    int            width, height;
 } hl_triangle_t;
 
 // The triangle in aliastriangleparms with the bound skin.
@@ -24,7 +26,10 @@ static inline void hl_triangle_take(hl_triangle_t* t) {
         t->vertex[i][4] = v[i]->l;
         t->vertex[i][5] = v[i]->zi;
     }
-    t->skin = r_affinetridesc;
+    t->skin    = r_affinetridesc.pskin;
+    t->palette = r_affinetridesc.pal;
+    t->width   = r_affinetridesc.skinwidth;
+    t->height  = r_affinetridesc.skinheight;
 }
 
 // One call at a time, on any core.

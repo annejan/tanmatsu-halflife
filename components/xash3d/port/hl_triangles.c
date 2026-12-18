@@ -39,10 +39,14 @@ void hl_triangle_draw(const hl_triangle_t* t) {
     memcpy(r_p0, t->vertex[0], sizeof(r_p0));
     memcpy(r_p1, t->vertex[1], sizeof(r_p1));
     memcpy(r_p2, t->vertex[2], sizeof(r_p2));
-    r_affinetridesc = t->skin;
-    d_xdenom        = (r_p0[0] - r_p2[0]) * (r_p0[1] - r_p1[1]) - (r_p0[0] - r_p1[0]) * (r_p0[1] - r_p2[1]);
-    a_spans         = spans;
-    d_pdrawspans    = R_PolysetFillSpans8;
+    r_affinetridesc.pskin      = t->skin;
+    r_affinetridesc.pal        = t->palette;
+    r_affinetridesc.skinwidth  = t->width;
+    r_affinetridesc.skinheight = t->height;
+
+    d_xdenom     = (r_p0[0] - r_p2[0]) * (r_p0[1] - r_p1[1]) - (r_p0[0] - r_p1[0]) * (r_p0[1] - r_p2[1]);
+    a_spans      = spans;
+    d_pdrawspans = R_PolysetFillSpans8;
     R_PolysetSetEdgeTable();
     R_RasterizeAliasPolySmooth();
 }

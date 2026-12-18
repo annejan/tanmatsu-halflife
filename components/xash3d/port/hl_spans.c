@@ -60,10 +60,12 @@ static DRAM_ATTR uint32_t   claimed;  // the next job to draw
 static DRAM_ATTR uint32_t   oldest;   // the engine's core: all jobs before it are drawn
 static DRAM_ATTR uint32_t   drawn;    // how many jobs are drawn
 
-#define TRIANGLES 128  // a power of two
+#define TRIANGLES_MOST 1024  // a power of two
 #define TRI_BATCH 16   // drawn per turn with the lock; worth waking the task for
 
-static hl_triangle_t      triangles[TRIANGLES];
+// The queue is in the span memory that the walls left free (r_main.c).
+static hl_triangle_t*     triangles;
+static DRAM_ATTR uint32_t tri_room;    // how many fit, a power of two
 static DRAM_ATTR uint32_t tri_pushed;  // written by the engine's core only
 static DRAM_ATTR uint32_t tri_drawn;   // written by who holds tri_lock
 static DRAM_ATTR uint32_t tri_lock;
@@ -213,7 +215,7 @@ static bool help_triangles(void) {
     i                  = __atomic_load_n(&tri_drawn, __ATOMIC_RELAXED);
     const uint32_t end = __atomic_load_n(&tri_pushed, __ATOMIC_ACQUIRE);
     for (int n = 0; n < TRI_BATCH && i != end; n++) {
-        hl_triangle_draw(&triangles[i % TRIANGLES]);
+        hl_triangle_draw(&triangles[i & (tri_room - 1)]);
         __atomic_store_n(&tri_drawn, ++i, __ATOMIC_RELEASE);
     }
     __atomic_store_n(&tri_lock, 0, __ATOMIC_RELEASE);
@@ -416,9 +418,15 @@ qboolean R_SceneSplitHook(void) {
     return scene_split;
 }
 
-void R_TrianglesBeginHook(void) {
+void R_TrianglesBeginHook(void* memory, size_t size) {
     rest();  // no more walls: the task may sleep when there is nothing to draw
-    tri_open = scene_split;
+    // The queue is empty here, so the other core does not look at these.
+    tri_room = TRIANGLES_MOST;
+    while (tri_room * sizeof(hl_triangle_t) > size) {
+        tri_room /= 2;
+    }
+    triangles = memory;
+    tri_open  = scene_split && tri_room >= 2 * TRI_BATCH;
 }
 
 void R_TrianglesEndHook(void) {
@@ -434,17 +442,17 @@ qboolean R_TriangleHook(void) {
         R_SolidSpansFinishHook();  // it blends with the picture
         return false;
     }
-    if (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == TRIANGLES) {
+    if (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == tri_room) {
         const uint32_t t0 = SC_NOW();
         do {
             if (!help()) {
                 help_triangles();
             }
-        } while (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == TRIANGLES);
+        } while (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == tri_room);
         SC_ADD(SC_TRI_FULL, SC_NOW() - t0);
     }
     SC_ADD(SC_TRIANGLES, 1);
-    hl_triangle_take(&triangles[tri_pushed % TRIANGLES]);
+    hl_triangle_take(&triangles[tri_pushed & (tri_room - 1)]);
     __atomic_store_n(&tri_pushed, tri_pushed + 1, __ATOMIC_SEQ_CST);
     if (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_RELAXED) >= TRI_BATCH) {
         wake_if_asleep();
