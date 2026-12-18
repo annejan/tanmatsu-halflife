@@ -44,7 +44,7 @@ set(HL_OVERLAY_AREA_KB 1536 CACHE STRING "Size of the PSRAM area for the game co
 # The engine's busiest functions run from PSRAM, not from flash (hot/,
 # port/hl_hot.c). The list is hot/functions.txt; the room for it in flash:
 option(HL_HOT_PSRAM "Run the engine's busiest functions from PSRAM" ON)
-set(HL_HOT_KB 224 CACHE STRING "Room for the functions that run from PSRAM" FORCE)
+set(HL_HOT_KB 232 CACHE STRING "Room for the functions that run from PSRAM" FORCE)
 if(HL_GAME_OVERLAY)
     set(hl_game_overlay 1)
 else()
@@ -145,6 +145,9 @@ set(xash_defines
     # The spans of solid surfaces drawn on both cores (patch 0048,
     # port/hl_spans.c): 18% of play in c2a1 (build 29 profile).
     XASH_SOFT_SPAN_HOOK=1
+    # The models prepared while core 1 still draws walls, their triangles
+    # drawn there after them (patch 0061, hl_spans.c, hl_triangles.c).
+    XASH_SOFT_TRIANGLE_HOOK=1
     # A flickering lamp's walls drawn once per change, not twice (patch 0050).
     XASH_SOFT_STYLE_ONCE=1
     # Wall pictures through a 16 KB table in internal RAM (patch 0051): 13%
@@ -360,7 +363,7 @@ set(ref_hot_files r_scan.c r_triapi.c r_trialias.c r_aclip.c r_rast.c r_polyse.c
     r_surf.c r_draw.c r_misc.c)
 list(TRANSFORM ref_hot_files PREPEND ${X}/ref/soft/)
 list(APPEND ref_hot_files ${X}/ref/common/ref_light.c ${X}/ref/common/ref_math.c)
-set(ref_port_srcs ${CMAKE_CURRENT_LIST_DIR}/port/hl_spans.c)
+set(ref_port_srcs ${CMAKE_CURRENT_LIST_DIR}/port/hl_spans.c ${CMAKE_CURRENT_LIST_DIR}/port/hl_triangles.c)
 set_source_files_properties(${ref_hot_files} ${ref_port_srcs} PROPERTIES COMPILE_OPTIONS "-O2")
 xash_static_lib(ref_soft
     SRCS ${XASH_REF_SOFT_SRCS} ${ref_port_srcs}

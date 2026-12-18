@@ -349,8 +349,9 @@ static void engine_task(void* arg) {
 
 // Written by port/hl_spans.c (debug builds): cycles of the engine's core
 // waiting for a full queue, for surface pixels still in use, helping and
-// spinning at the end of the walls; lists pushed; lists it drew itself.
-uint32_t hl_spans_counts[6];
+// spinning at the end of the walls; lists pushed; lists it drew itself; waiting
+// for a full queue of triangles and for the last ones; triangles.
+uint32_t hl_spans_counts[9];
 
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 // Debug builds: how busy each core and our tasks were since the last line,
@@ -440,9 +441,9 @@ static void heartbeat(void) {
 #endif
 #if !CONFIG_LOG_DEFAULT_LEVEL_NONE
         {
-            static uint32_t last[6];
-            uint32_t        d[6];
-            for (int i = 0; i < 6; i++) {
+            static uint32_t last[9];
+            uint32_t        d[9];
+            for (int i = 0; i < 9; i++) {
                 d[i]    = hl_spans_counts[i] - last[i];
                 last[i] = hl_spans_counts[i];
             }
@@ -450,6 +451,8 @@ static void heartbeat(void) {
             const float cyc = secs * 360e6f / 100.0f;
             ESP_LOGI(TAG, "spans: full %.1f%%, reuse %.1f%%, end help %.1f%% spin %.1f%%; %lu lists, %lu by core 0",
                      d[0] / cyc, d[1] / cyc, d[2] / cyc, d[3] / cyc, (unsigned long)d[4], (unsigned long)d[5]);
+            ESP_LOGI(TAG, "models: full %.1f%%, end %.1f%%; %lu triangles", d[6] / cyc, d[7] / cyc,
+                     (unsigned long)d[8]);
         }
 #endif
         last_frames = frames;

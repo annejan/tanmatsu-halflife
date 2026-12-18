@@ -14,6 +14,13 @@ engine Delta_CompareField
 engine R_LeadingEdge
 engine R_LitFill
 engine R_DrawTriangle
+engine R_TriangleHook
+engine help_triangles
+engine hl_triangle_draw
+engine hl2_PolysetFillSpans8
+engine R_RasterizeAliasPolySmooth
+engine R_PolysetCalcGradients
+engine R_PolysetSetUpForLineScan
 engine Host_ServerFrame
 engine TriTexCoord2f
 engine R_RecursiveWorldNode
@@ -73,7 +80,6 @@ engine Mod_PointInLeaf
 engine R_LightVecInternal
 engine R_PolysetScanLeftEdge_C
 engine S_MixChannelToBuffer
-engine R_PolysetSetUpForLineScan
 engine GL_Bind
 engine CL_RunUsercmd
 engine Mod_SampleSizeForFace

@@ -14,6 +14,12 @@
 // queued list still reads (R_SolidSpansReuseHook), and the code after
 // D_DrawSurfaces, which reuses the spans (R_SolidSpansFinishHook).
 //
+// With r_core1 1 (patch 0061) the engine does not wait at the end of the
+// walls: it prepares the models meanwhile, and their opaque triangles go in a
+// second queue. Those start when all walls are drawn, because they read and
+// write the depth buffer, and are drawn in their own order by one core at a
+// time (hl_triangles.c).
+//
 // The two loops below are D_DrawSpans16 and D_DrawZSpans (ref/soft/r_scan.c)
 // with their globals in a job. With HL_SPANS_CHECK (PC only) the engine draws
 // as upstream does and this file checks each queued list against the picture.
@@ -22,6 +28,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "r_local.h"
+#include "hl_triangles.h"
 
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"  // DRAM_ATTR: linker.lf puts the renderer's .bss in PSRAM
@@ -49,6 +56,17 @@ static DRAM_ATTR span_job_t jobs[JOBS];
 static DRAM_ATTR uint32_t   pushed;   // written by the engine's core only
 static DRAM_ATTR uint32_t   claimed;  // the next job to draw
 static DRAM_ATTR uint32_t   oldest;   // the engine's core: all jobs before it are drawn
+static DRAM_ATTR uint32_t   drawn;    // how many jobs are drawn
+
+#define TRIANGLES 128  // a power of two
+#define TRI_BATCH 16   // drawn per turn with the lock; worth waking the task for
+
+static hl_triangle_t      triangles[TRIANGLES];
+static DRAM_ATTR uint32_t tri_pushed;  // written by the engine's core only
+static DRAM_ATTR uint32_t tri_drawn;   // written by who holds tri_lock
+static DRAM_ATTR uint32_t tri_lock;
+static bool               tri_open;    // between R_TrianglesBeginHook and -EndHook
+static bool               scene_split;
 
 static inline fixed16_t clamp(fixed16_t value, fixed16_t low, fixed16_t high) {
     // The upper limit first, as upstream does: a surface narrower than
@@ -175,6 +193,28 @@ static bool help(void) {
     span_job_t* j = &jobs[i % JOBS];
     run(j);
     __atomic_store_n(&j->busy, 0, __ATOMIC_RELEASE);
+    __atomic_fetch_add(&drawn, 1, __ATOMIC_RELEASE);
+    return true;
+}
+
+// Draws some triangles; false when there are none, a wall is not drawn yet or
+// the other core is at it.
+static bool help_triangles(void) {
+    uint32_t i = __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE);
+    if (i == __atomic_load_n(&tri_pushed, __ATOMIC_ACQUIRE) ||
+#ifndef HL_SPANS_BROKEN  // tools/spantest: does the test see a model drawn too early?
+        __atomic_load_n(&drawn, __ATOMIC_ACQUIRE) != __atomic_load_n(&pushed, __ATOMIC_ACQUIRE) ||
+#endif
+        __atomic_exchange_n(&tri_lock, 1, __ATOMIC_ACQUIRE)) {
+        return false;
+    }
+    i                  = __atomic_load_n(&tri_drawn, __ATOMIC_RELAXED);
+    const uint32_t end = __atomic_load_n(&tri_pushed, __ATOMIC_ACQUIRE);
+    for (int n = 0; n < TRI_BATCH && i != end; n++) {
+        hl_triangle_draw(&triangles[i % TRIANGLES]);
+        __atomic_store_n(&tri_drawn, ++i, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&tri_lock, 0, __ATOMIC_RELEASE);
     return true;
 }
 
@@ -191,56 +231,100 @@ static bool help(void) {
 // in CPU cycles, and how many lists it drew itself (main.c prints them).
 #if !CONFIG_LOG_DEFAULT_LEVEL_NONE
 #include "esp_cpu.h"
-enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED, SC_COUNT };
+enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED, SC_TRI_FULL, SC_TRI_END, SC_TRIANGLES, SC_COUNT };
 extern uint32_t hl_spans_counts[SC_COUNT];
 #define SC_NOW()       esp_cpu_get_cycle_count()
 #define SC_ADD(i, n)   (hl_spans_counts[i] += (uint32_t)(n))
 #define SPAN_STATS     1
 #endif
 
-static TaskHandle_t       task;
-static bool               task_failed;
-static DRAM_ATTR uint32_t frame_open;  // 1 while D_DrawSurfaces pushes: do not sleep
+static TaskHandle_t task;
 
+static void task_sleep(void) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); }
+static void task_wake(void) { xTaskNotifyGive(task); }
+
+static void worker(void);
 static void span_task(void* arg) {
     (void)arg;
+    worker();
+}
+static bool task_create(void) {
+    if (xTaskCreatePinnedToCore(span_task, "hl-spans", SPAN_TASK_STACK, NULL, SPAN_TASK_PRIORITY, &task, 1) ==
+        pdPASS) {
+        return true;
+    }
+    ESP_LOGW("halflife", "No memory for the span task: all spans on the engine's core");
+    return false;
+}
+#else
+// PC: a thread, to test the queues (tools/spantest).
+#include <pthread.h>
+#include <semaphore.h>
+static sem_t task_sem;
+static void  task_sleep(void) { sem_wait(&task_sem); }
+static void  task_wake(void) { sem_post(&task_sem); }
+static void  worker(void);
+static void* span_thread(void* arg) {
+    worker();
+    return arg;
+}
+static bool task_create(void) {
+    pthread_t thread;
+    return sem_init(&task_sem, 0, 0) == 0 && pthread_create(&thread, NULL, span_thread, NULL) == 0;
+}
+#endif
+
+static DRAM_ATTR uint32_t frame_open;  // 1 while D_DrawSurfaces pushes: do not sleep
+static DRAM_ATTR uint32_t asleep;      // the task sleeps or is about to
+
+static void worker(void) {
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        while (help() || __atomic_load_n(&frame_open, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&asleep, 1, __ATOMIC_SEQ_CST);
+        // Look once more: work may have come before `asleep` was set.
+        if (claimed == __atomic_load_n(&pushed, __ATOMIC_SEQ_CST) &&
+            __atomic_load_n(&tri_drawn, __ATOMIC_SEQ_CST) == __atomic_load_n(&tri_pushed, __ATOMIC_SEQ_CST) &&
+            !__atomic_load_n(&frame_open, __ATOMIC_SEQ_CST)) {
+            task_sleep();
+        }
+        __atomic_store_n(&asleep, 0, __ATOMIC_SEQ_CST);
+        while (help() || help_triangles() || __atomic_load_n(&frame_open, __ATOMIC_ACQUIRE)) {
         }
     }
 }
 
-static bool ready(void) {
-    if (task == NULL && !task_failed &&
-        xTaskCreatePinnedToCore(span_task, "hl-spans", SPAN_TASK_STACK, NULL, SPAN_TASK_PRIORITY, &task, 1) !=
-            pdPASS) {
-        task_failed = true;
-        ESP_LOGW("halflife", "No memory for the span task: all spans on the engine's core");
+static void wake_if_asleep(void) {
+    if (__atomic_load_n(&asleep, __ATOMIC_SEQ_CST) && __atomic_exchange_n(&asleep, 0, __ATOMIC_SEQ_CST)) {
+        task_wake();
     }
-    return task != NULL;
+}
+
+static CVAR_DEFINE_AUTO(r_core1, "1", 0, "tanmatsu: models drawn on core 1 while the next ones are prepared");
+
+static bool ready(void) {
+    static bool created, failed;
+    if (!created && !failed) {
+        gEngfuncs.Cvar_RegisterVariable(&r_core1);
+        created = task_create();
+        failed  = !created;
+    }
+    return created;
 }
 
 static void wake(void) {
     if (!frame_open) {
-        __atomic_store_n(&frame_open, 1, __ATOMIC_RELEASE);
-        xTaskNotifyGive(task);
+        __atomic_store_n(&frame_open, 1, __ATOMIC_SEQ_CST);
+        wake_if_asleep();
     }
 }
 
 static void rest(void) {
-    __atomic_store_n(&frame_open, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&frame_open, 0, __ATOMIC_SEQ_CST);
 }
-#else
-static bool ready(void) { return true; }
-static void wake(void) {}
-static void rest(void) {}
-#endif
 
 #ifndef SPAN_STATS
 #define SC_NOW()     0u
 #define SC_ADD(i, n) ((void)(n))
-enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED };
+enum { SC_FULL, SC_REUSE, SC_FINISH_HELP, SC_FINISH_SPIN, SC_PUSHED, SC_HELPED, SC_TRI_FULL, SC_TRI_END, SC_TRIANGLES };
 #endif
 
 static void wait_for(const span_job_t* j) {
@@ -267,6 +351,9 @@ static void finish(void) {
 qboolean R_SolidSpansHook(espan_t* spans) {
     if (!ready()) {
         return false;
+    }
+    if (tri_drawn != tri_pushed) {
+        R_SolidSpansFinishHook();  // these walls come after the triangles in the queue
     }
     span_job_t* j = &jobs[pushed % JOBS];
     if (pushed - oldest == JOBS) {
@@ -311,6 +398,56 @@ qboolean R_SolidSpansHook(espan_t* spans) {
 void R_SolidSpansFinishHook(void) {
     finish();
     rest();
+    const uint32_t t0 = SC_NOW();
+    while (__atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) != tri_pushed) {
+        help_triangles();
+    }
+    SC_ADD(SC_TRI_END, SC_NOW() - t0);
+}
+
+qboolean R_SceneSplitHook(void) {
+#ifdef HL_SPANS_CHECK
+    scene_split = false;
+#else
+    scene_split = ready() && r_core1.value != 0.0f && vid.height <= HL_TRIANGLE_ROWS;
+#endif
+    return scene_split;
+}
+
+void R_TrianglesBeginHook(void) {
+    rest();  // no more walls: the task may sleep when there is nothing to draw
+    tri_open = scene_split;
+}
+
+void R_TrianglesEndHook(void) {
+    R_SolidSpansFinishHook();
+    tri_open = false;
+}
+
+qboolean R_TriangleHook(void) {
+    if (!tri_open) {
+        return false;
+    }
+    if (d_pdrawspans != R_PolysetFillSpans8) {
+        R_SolidSpansFinishHook();  // it blends with the picture
+        return false;
+    }
+    if (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == TRIANGLES) {
+        const uint32_t t0 = SC_NOW();
+        do {
+            if (!help()) {
+                help_triangles();
+            }
+        } while (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_ACQUIRE) == TRIANGLES);
+        SC_ADD(SC_TRI_FULL, SC_NOW() - t0);
+    }
+    SC_ADD(SC_TRIANGLES, 1);
+    hl_triangle_take(&triangles[tri_pushed % TRIANGLES]);
+    __atomic_store_n(&tri_pushed, tri_pushed + 1, __ATOMIC_SEQ_CST);
+    if (tri_pushed - __atomic_load_n(&tri_drawn, __ATOMIC_RELAXED) >= TRI_BATCH) {
+        wake_if_asleep();
+    }
+    return true;
 }
 
 // The surface cache is about to write to [start, start + size).

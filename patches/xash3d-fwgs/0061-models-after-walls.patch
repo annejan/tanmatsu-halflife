@@ -1,0 +1,260 @@
+The models prepared while the walls are still being drawn
+
+D_DrawSurfaces waits for the port's walls (patch 0048) before the models
+start. With XASH_SOFT_TRIANGLE_HOOK the spans stay valid until the solid models
+are drawn, and R_DrawTriangle offers opaque triangles to the port, which draws
+them after the walls in the same order. Everything else that writes the
+picture waits: brush models, sprites, see-through triangles and 2D. A texture
+that is freed or replaced waits too.
+
+--- a/ref/soft/r_edge.c
++++ b/ref/soft/r_edge.c
+@@ -581,13 +581,10 @@
+ Each surface has a linked list of its visible spans
+ ==============
+ */
+-void R_ScanEdges( void )
++static void R_ScanEdgesTo( espan_t *basespan_p )
+ {
+ 	int  iv;
+-	byte basespans[MAXSPANS * sizeof( espan_t ) + CACHE_SIZE];
+ 
+-	espan_t *basespan_p = (espan_t *)
+-			      ((uintptr_t)( basespans + CACHE_SIZE - 1 ) & ~( CACHE_SIZE - 1 ));
+ 	max_span_p = &basespan_p[MAXSPANS - RI.vrect.width];
+ 
+ 	span_p = basespan_p;
+@@ -643,6 +640,10 @@
+ 		if( span_p > max_span_p )
+ 		{
+ 			D_DrawSurfaces();
++#if XASH_SOFT_SPAN_HOOK
++			// the spans are used again
++			R_SolidSpansFinishHook();
++#endif
+ 
+ 			// clear the surface span pointers
+ 			for( surf_t *s = &surfaces[1]; s < surface_p; s++ )
+@@ -672,6 +673,32 @@
+ 
+ // draw whatever's left in the span list
+ 	D_DrawSurfaces();
++#if XASH_SOFT_TRIANGLE_HOOK
++	if( r_keep_spans )
++		return;
++#endif
++#if XASH_SOFT_SPAN_HOOK
++	R_SolidSpansFinishHook();
++#endif
++}
++
++__attribute__(( noinline )) static void R_ScanEdgesOnStack( void )
++{
++	byte basespans[MAXSPANS * sizeof( espan_t ) + CACHE_SIZE];
++
++	R_ScanEdgesTo((espan_t *)((uintptr_t)( basespans + CACHE_SIZE - 1 ) & ~( CACHE_SIZE - 1 )));
++}
++
++void R_ScanEdges( void )
++{
++#if XASH_SOFT_TRIANGLE_HOOK
++	if( r_scene_spans )
++	{
++		R_ScanEdgesTo( r_scene_spans );
++		return;
++	}
++#endif
++	R_ScanEdgesOnStack();
+ }
+ 
+ 
+@@ -1211,11 +1238,6 @@
+ 	else
+ 		D_DrawflatSurfaces();
+ 
+-#if XASH_SOFT_SPAN_HOOK
+-	// the caller reuses the spans
+-	R_SolidSpansFinishHook();
+-#endif
+-
+ 	// RI.currententity = NULL;	//&r_worldentity;
+ 	VectorSubtract( RI.rvp.vieworigin, vec3_origin, tr.modelorg );
+ 	R_TransformFrustum();
+--- a/ref/soft/r_image.c
++++ b/ref/soft/r_image.c
+@@ -60,6 +60,9 @@
+ */
+ static void R_ImageFreeIndexed( image_t *tex )
+ {
++#if XASH_SOFT_TRIANGLE_HOOK
++	R_SolidSpansFinishHook(); // triangles not drawn yet may read it
++#endif
+ 	if( tex->index8 )
+ 		Mem_Free( tex->index8 );
+ 	if( tex->pal )
+@@ -758,6 +761,9 @@
+ 	if( !IMAGE_HAS_DATA( tex ))
+ 		return;
+ 
++#if XASH_SOFT_TRIANGLE_HOOK
++	R_SolidSpansFinishHook(); // triangles not drawn yet may read it
++#endif
+ 	// debug
+ 	if( !tex->name[0] )
+ 	{
+--- a/ref/soft/r_local.h
++++ b/ref/soft/r_local.h
+@@ -967,6 +967,22 @@
+ void R_SolidSpansFinishHook( void );
+ void R_SolidSpansReuseHook( const void *start, int size );
+ #endif
++#if XASH_SOFT_TRIANGLE_HOOK
++// The port may also draw the models' opaque triangles later, after the walls
++// and in their own order. R_SceneSplitHook: does the port want that for this
++// frame; then the walls' spans stay valid until the models are drawn and
++// D_DrawSurfaces does not wait for them. R_TriangleHook takes the triangle in
++// aliastriangleparms; false: draw it here (the hook has waited for the rest).
++// Between R_TrianglesBeginHook and R_TrianglesEndHook only R_DrawTriangle
++// writes the picture; R_TrianglesEndHook and R_SolidSpansFinishHook return
++// when the walls and all triangles are drawn.
++qboolean R_SceneSplitHook( void );
++void R_TrianglesBeginHook( void );
++void R_TrianglesEndHook( void );
++qboolean R_TriangleHook( void );
++extern espan_t *r_scene_spans; // MAXSPANS, while a scene is drawn this way
++extern qboolean r_keep_spans;
++#endif
+ void Turbulent8( espan_t *pspan );
+ void NonTurbulent8( espan_t *pspan ); // PGM
+ void D_BlendSpans16( espan_t *pspan, int alpha );
+--- a/ref/soft/r_main.c
++++ b/ref/soft/r_main.c
+@@ -504,6 +504,11 @@
+ R_DrawEntitiesOnList
+ =============
+ */
++#if XASH_SOFT_TRIANGLE_HOOK
++espan_t *r_scene_spans;
++qboolean r_keep_spans;
++#endif
++
+ static void R_DrawEntitiesOnList( void )
+ {
+ 	// extern int d_aflatcolor;
+@@ -513,6 +518,9 @@
+ 	// RI.currententity = CL_GetEntityByIndex(0);
+ 	d_pdrawspans = R_PolysetFillSpans8;
+ 	GL_SetRenderMode( kRenderNormal );
++#if XASH_SOFT_TRIANGLE_HOOK
++	R_TrianglesBeginHook();
++#endif
+ 	// first draw solid entities
+ 	for( int i = 0; i < tr.draw_list->num_solid_entities && !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ); i++ )
+ 	{
+@@ -526,6 +534,9 @@
+ 		switch( RI.currentmodel->type )
+ 		{
+ 		case mod_brush:
++#if XASH_SOFT_TRIANGLE_HOOK
++			R_SolidSpansFinishHook();
++#endif
+ 			R_DrawBrushModel( RI.currententity );
+ 			break;
+ 		case mod_alias:
+@@ -540,6 +551,9 @@
+ 		}
+ 	}
+ 
++#if XASH_SOFT_TRIANGLE_HOOK
++	R_TrianglesEndHook();
++#endif
+ 	R_SetUpWorldTransform();
+ 	// draw sprites seperately, because of alpha blending
+ 	for( int i = 0; i < tr.draw_list->num_solid_entities && !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ); i++ )
+@@ -619,7 +633,15 @@
+ 	GL_SetRenderMode( kRenderNormal );
+ 	R_SetUpWorldTransform();
+ 	if( !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ))
++	{
++#if XASH_SOFT_TRIANGLE_HOOK
++		R_TrianglesBeginHook();
++#endif
+ 		R_DrawViewModel();
++#if XASH_SOFT_TRIANGLE_HOOK
++		R_TrianglesEndHook();
++#endif
++	}
+ 	gEngfuncs.CL_ExtraUpdate();
+ 
+ }
+@@ -1004,7 +1026,13 @@
+ 	R_DrawBEntitiesOnList();
+ 
+ 	// display all edges
++#if XASH_SOFT_TRIANGLE_HOOK
++	r_keep_spans = r_scene_spans != NULL;
++	R_ScanEdges();
++	r_keep_spans = false;
++#else
+ 	R_ScanEdges();
++#endif
+ }
+ 
+ /*
+@@ -1051,6 +1079,21 @@
+ extern qboolean r_surfcache_lent; // r_surf.c
+ #endif
+ 
++#if XASH_SOFT_TRIANGLE_HOOK
++// The walls' spans live here until the models are drawn. Brush models, which
++// are drawn after all others are done, use the same memory.
++__attribute__(( noinline )) static void R_DrawSceneSplit( void )
++{
++	byte spans[MAXSPANS * sizeof( espan_t ) + CACHE_SIZE];
++
++	r_scene_spans = (espan_t *)((uintptr_t)( spans + CACHE_SIZE - 1 ) & ~( CACHE_SIZE - 1 ));
++	R_EdgeDrawing();
++	gEngfuncs.CL_ExtraUpdate(); // don't let sound get messed up if going slow
++	R_DrawEntitiesOnList();
++	r_scene_spans = NULL;
++}
++#endif
++
+ void GAME_EXPORT R_RenderScene( void )
+ {
+ #if XASH_SAVE_IN_SURFCACHE
+@@ -1089,11 +1132,18 @@
+ 	R_MarkLeaves();
+ 	// R_PushDlights (r_worldmodel); ??
+ 	// R_DrawWorld();
+-	R_EdgeDrawing();
++#if XASH_SOFT_TRIANGLE_HOOK
++	if( R_SceneSplitHook( ))
++		R_DrawSceneSplit();
++	else
++#endif
++	{
++		R_EdgeDrawing();
+ 
+-	gEngfuncs.CL_ExtraUpdate(); // don't let sound get messed up if going slow
++		gEngfuncs.CL_ExtraUpdate(); // don't let sound get messed up if going slow
+ 
+-	R_DrawEntitiesOnList();
++		R_DrawEntitiesOnList();
++	}
+ 
+ //	R_DrawWaterSurfaces();
+ 
+--- a/ref/soft/r_polyse.c
++++ b/ref/soft/r_polyse.c
+@@ -659,6 +659,10 @@
+ 
+ 	if( d_xdenom < 0 )
+ 	{
++#if XASH_SOFT_TRIANGLE_HOOK
++		if( R_TriangleHook( ))
++			return;
++#endif
+ 		a_spans = spans;
+ 
+ 		r_p0[0] = aliastriangleparms.a->u;  // u
