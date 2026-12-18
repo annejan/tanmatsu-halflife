@@ -1344,6 +1344,44 @@ Measurements only; the game is not changed. Debug builds only.
   run's own saves. The scripts now name theirs `hlrun*`, copy the game's saves
   to `build/badgerun/saves-<game>` before a run and report any that changed.
 
+### Builds 78 to 80 (2026-12-18): the models prepared while core 1 draws walls
+
+- New profile of `c2a1` (`tools/profile_functions.py`, the play part only),
+  core 0, standing still and turning: wall spans 14 and 12 %, models (points,
+  light, triangles) about 20 and 15 %, surface pictures 1.5 and 12 %, the rest
+  spread thin. The models could not start before the last wall was drawn, so
+  core 0 helped with walls while core 1 was idle later in the frame.
+- Patch 0061: `D_DrawSurfaces` no longer waits. The walls' spans stay valid
+  until the solid models are drawn, and their opaque triangles go in a second
+  queue, drawn after the walls in their own order by one core at a time.
+  `hl_triangles.c` is upstream's `r_polyse.c` compiled a second time with
+  variables of its own, so the pixels are the same. Brush models, sprites,
+  see-through triangles, 2D and a freed texture wait for both queues.
+  `r_core1 0` is the old way.
+- PC check, `tools/spantest`: each scene drawn on two threads and on one, ten
+  maps in the three games, 6300 scenes: every picture and depth buffer the
+  same. A scene whose two drawings on one thread differ is not counted (14 to
+  19, all in Blue Shift). A version that does not wait for the walls is seen
+  in Opposing Force and Blue Shift, not in Half-Life.
+- Badge, `c2a1`, `r_core1` 1 and 0 in turns within one run, time for 100
+  frames, settled parts only:
+
+  | Build | Change | Standing still | Turning |
+  |---|---|---|---|
+  | 78 | 64 wall lists in the queue | 3.8 % less | 3.8 % less |
+  | 79 | 256 wall lists (a frame has about 270) | 5.2 % less | 5.9 % less |
+  | 80 | up to 1024 triangles, not 128 | 5.3 % less | 5.1 % less |
+
+  Calculated beforehand: 10 %. Build 80 is not faster than 79, but its queue
+  is in the span memory that the walls left free: 15 KB less.
+- Build 80 on the badge (SMALL=1), unattended: `c2a1` with three saves and
+  loads, `c1a0`; `of1a1` with a save and load, `of4a3`; `ba_yard1` with a save
+  and load, `ba_canal1`. Clean quits, 0 late refreshes, the player's saves
+  unchanged. The release build of 80 compiles; it has not run on the badge.
+- Thinnest: level heap 29 KB in `of4a3` (its size is fixed and did not
+  change), main heap 328 KB free in `of1a1`. The patch takes 37 KB of PSRAM:
+  the wall queue 29 KB, a row buffer 8 KB.
+
 ## Lessons for the skill
 
 - Code in flash is slow when the instruction cache is too small for the frame:
@@ -1561,6 +1599,8 @@ Measurements only; the game is not changed. Debug builds only.
 - A save of the level being played keeps the world model: whatever the renderer clears "for a new map" must also be cleared on the surfaces, or they point into an emptied pool. Test save and load twice in the same level, after shooting at the walls. Source: tanmatsu-halflife patch 0056. Badge: the hang, yes. Belongs: port-game `symptoms/` (stalls) and `playtest.md`, "Unattended runs".
 - A code line that misses the L2 cache costs 1305 cycles from flash and 187 from PSRAM (128 bytes, 360 MHz, 200 MHz PSRAM). With a flat profile and a big engine, look there: CACHE_L2_IBUS0_ACS_NXTLVL_RD_CNT counts the lines. Source: tanmatsu-halflife NOTES, "What code in flash costs". Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
 - FreeRTOS run-time statistics (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`) give each core's idle time from the IDLE0 and IDLE1 tasks: one heartbeat line showed core 0 at 99 % and core 1 half idle, which a sampling profiler of one task cannot show. Use `vTaskGetInfo(task, &info, pdFALSE, eReady)` for a few tasks by name, not `uxTaskGetSystemState()`: that one scans every task's free stack in a critical section, and a 512 KB stack in PSRAM made the DPI refresh late (9 blinks in 100 s, 0 after the change). Source: tanmatsu-halflife `main/main.c` `task_load_log()`, builds 73 to 77. Badge: yes. Belongs: port-game `diagnostics.md`.
+- A Quake-family software renderer can prepare its models while another core still draws the walls: keep the span memory alive past R_ScanEdges, queue the opaque triangles at R_DrawTriangle, and draw them only when all walls are done (they need the depth buffer). Compile r_polyse.c a second time with renamed globals for the other core. R_DrawTriangle's row buffer (MAXHEIGHT rows, 38 KB) does not fit a task stack. Source: tanmatsu-halflife patch 0061, `port/hl_triangles.c`, builds 78 to 80. Badge: yes, 5 %. Belongs: port-game `symptoms/6-slow.md`.
+- ESP-IDF's log texts take about 120 KB of an app: LOG_LOCAL_LEVEL=ESP_LOG_NONE for every component but your own, set in a loop over BUILD_COMPONENTS, makes a debug build as small as the release build. Source: tanmatsu-halflife `CMakeLists.txt`, SMALL=1. Badge: yes. Belongs: port-game `scaffold/size-and-make.md`.
 - To measure a gain of 1 to 2 %, switch the old and the new code in turns within one run (a cvar) and log the time for a fixed number of frames at each switch. Order them 1 0 0 1 1 0 0 1, and leave out the first seconds of a level. Two separate runs differ by up to 10 %. Source: tanmatsu-halflife `tools/badgerun/ab_sound.cfg`, build 76; the idea is from the GTA 3 port. Badge: yes. Belongs: port-game `diagnostics.md`.
 - The half of a Quake-family mixer that can go to another core without locks is the part after the channels: room effect, gain and copy to the ring. The channel loop loads sounds, frees channels and moves mouths. Source: tanmatsu-halflife patch 0060. Badge: yes, 1.7 % standing still. Belongs: port-game `audio.md`.
 - With `CONFIG_PM_ENABLE` and automatic DFS the CPU may run at 40 MHz when idle, but the MIPI DPI panel driver holds `ESP_PM_CPU_FREQ_MAX` as long as the panel exists (ESP-IDF `esp_lcd_panel_dpi.c`), so a Tanmatsu app with the display on always runs at full clock. Badge: no (source only). Belongs: tanmatsu `conventions.md`.
