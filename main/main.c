@@ -353,62 +353,38 @@ static void engine_task(void* arg) {
 uint32_t hl_spans_counts[6];
 
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-// Debug builds: how busy each task and each core was since the last line,
-// from FreeRTOS's run-time counters (esp_timer microseconds). The busiest
-// tasks in % of one core; the cores' idle time from IDLE0 and IDLE1.
+// Debug builds: how busy each core and our tasks were since the last line,
+// from FreeRTOS's run-time counters (esp_timer microseconds), in % of one
+// core. Not uxTaskGetSystemState(): it looks for the free stack of every task
+// with interrupts off, and the engine's 512 KB stack made the panel's refresh
+// late (build 76).
 static void task_load_log(void) {
-    enum { MAX_TASKS = 48 };
-    static TaskStatus_t  now[MAX_TASKS];
-    static TaskHandle_t  last_task[MAX_TASKS];
-    static uint32_t      last_time[MAX_TASKS];
-    static int           last_count;
-    static uint32_t      last_total;
-    uint32_t             total = 0;
-    const int            count = (int)uxTaskGetSystemState(now, MAX_TASKS, &total);
-    const uint32_t       span  = total - last_total;
-    if (last_total != 0 && span > 0) {
-        char line[200];
-        int  len = 0;
-        // the delta of each task, then the six biggest
-        uint32_t delta[MAX_TASKS];
-        for (int i = 0; i < count; i++) {
-            delta[i] = 0;
-            for (int j = 0; j < last_count; j++) {
-                if (last_task[j] == now[i].xHandle) {
-                    delta[i] = now[i].ulRunTimeCounter - last_time[j];
-                    break;
-                }
-            }
+    static const char* const names[] = {"IDLE0",    "IDLE1",    "hl-engine", "hl-spans",
+                                        "hl-blit",  "hl-sound", "hl-music",  "tpk-audio"};
+    enum { TASKS = sizeof(names) / sizeof(names[0]) };
+    static TaskHandle_t task[TASKS];
+    static uint32_t     last[TASKS];
+    static int64_t      last_us;
+    const int64_t       now  = esp_timer_get_time();
+    const float         span = (float)(now - last_us);
+    char                line[200];
+    int                 len = 0;
+    for (int i = 0; i < TASKS; i++) {
+        if (task[i] == NULL) {
+            task[i] = xTaskGetHandle(names[i]);
         }
-        for (int i = 0; i < count; i++) {
-            if (strncmp(now[i].pcTaskName, "IDLE", 4) == 0) {
-                len += snprintf(line + len, sizeof(line) - len, "%s %lu%%, ", now[i].pcTaskName,
-                                (unsigned long)((uint64_t)delta[i] * 100 / span));
-            }
+        if (task[i] == NULL) {
+            continue;
         }
-        for (int k = 0; k < 6 && len < (int)sizeof(line) - 30; k++) {
-            int best = -1;
-            for (int i = 0; i < count; i++) {
-                if (strncmp(now[i].pcTaskName, "IDLE", 4) != 0 && delta[i] > 0 &&
-                    (best < 0 || delta[i] > delta[best])) {
-                    best = i;
-                }
-            }
-            if (best < 0) {
-                break;
-            }
-            len += snprintf(line + len, sizeof(line) - len, "%s %lu%%%s", now[best].pcTaskName,
-                            (unsigned long)((uint64_t)delta[best] * 100 / span), k < 5 ? ", " : "");
-            delta[best] = 0;
-        }
-        ESP_LOGI(TAG, "load: %s", line);
+        TaskStatus_t info;
+        vTaskGetInfo(task[i], &info, pdFALSE, eReady);  // pdFALSE: leave the stack alone
+        const uint32_t time = (uint32_t)info.ulRunTimeCounter;
+        len += snprintf(line + len, sizeof(line) - len, "%s%s %.1f%%", len ? ", " : "", names[i],
+                        (float)(time - last[i]) * 100.0f / span);
+        last[i] = time;
     }
-    for (int i = 0; i < count; i++) {
-        last_task[i] = now[i].xHandle;
-        last_time[i] = now[i].ulRunTimeCounter;
-    }
-    last_count = count;
-    last_total = total;
+    last_us = now;
+    ESP_LOGI(TAG, "load: %s", line);
 }
 #endif
 

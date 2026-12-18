@@ -1291,6 +1291,47 @@ Measurements only; the game is not changed. Debug builds only.
   proves little: it ran clean without the clearing of the last byte too.
 - The gain (1 %) is too small to see in one run.
 
+### Builds 76 and 77 (2026-12-18): room effect and sound output on core 1
+
+- Patch 0060 splits `S_PaintChannels`. The engine's core mixes a block of all
+  channels: that needs the sounds, the entities and the game's state. A task
+  on core 1 (`hl-sound`, priority 5, `hl_sound.c`) does the room effect, the
+  gain and the copy to the ring. Two sets of mixing buffers: 16 KB more PSRAM.
+- The engine waits for the task before the room's settings change, before the
+  sound is cleared or shut down, and when the codec has nearly run dry. The
+  task takes no lock, because the engine can hold the ring's lock while it
+  waits.
+- PC check, `tools/mixtest/finishtest.sh`: the mixer with one thread and with
+  two, 60,000 random steps (sounds, 998 room changes, menus, 142 stops): the
+  same 42 million frames. The thread sanitizer finds nothing.
+- Badge, build 76, `c2a1` with `room_type 18`, `s_core1` 1 and 0 in turns
+  within one run, time for 100 frames in ms:
+
+  | | Core 1 | Core 0 | Gain |
+  |---|---|---|---|
+  | Standing still (the last 3 and 2 parts) | 5248, 5242, 5253 | 5338, 5332 | 1.7 % |
+  | Turning | 4443, 4342, 4551, 4492 | 4498, 4618, 4496, 4350 | 0.7 % |
+
+  The first three parts standing still (6.1 to 6.7 s) are left out: the level
+  was still settling. The gain while turning is smaller than the spread.
+  `hl-sound` takes 3 % of core 1.
+- Builds 73 to 76 made the panel's refresh late (9 blinks in 100 s of build
+  76). The cause was the new `load:` line, so debug builds only:
+  `uxTaskGetSystemState()` looks for the free stack of every task in a
+  critical section, and the engine's stack is 512 KB of PSRAM. Build 77 asks
+  for the run time of eight tasks by name, without the stack: 0 late refreshes
+  in 95 s.
+- Build 77 on the badge, unattended: `c2a1`, shoot, save and load three times,
+  then `c1a0`, clean quit. With patch 0059. Opposing Force and Blue Shift have
+  not run with builds 75 to 77.
+- `hl_mark <name>` (debug builds) logs the frames and the time since the last
+  mark: two settings in turns within one run show a difference of 2 %, which
+  two runs do not.
+- The scripts for unattended runs are in `tools/badgerun`, the logs in
+  `build/badgerun`. A reboot on 2026-12-18 removed the ones in /tmp.
+  `hltest2.sav`, a test save of build 34, was deleted from the card with this
+  run's own saves; the new scripts name theirs `hlrun*`.
+
 ## Lessons for the skill
 
 - Code in flash is slow when the instruction cache is too small for the frame:
@@ -1507,6 +1548,8 @@ Measurements only; the game is not changed. Debug builds only.
 - A force-included C header with `_Generic((x), float: sqrtf, default: sqrt)(x)` moves old C code to float maths and leaves real doubles (clocks) alone; add `-fno-math-errno` for the bare `fsqrt.s`. c2a1 standing still: 12.4 to 13.2 fps. Source: tanmatsu-halflife `port/hl_float_c.h`. Badge: yes. Belongs: port-game `scaffold/patching.md`.
 - A save of the level being played keeps the world model: whatever the renderer clears "for a new map" must also be cleared on the surfaces, or they point into an emptied pool. Test save and load twice in the same level, after shooting at the walls. Source: tanmatsu-halflife patch 0056. Badge: the hang, yes. Belongs: port-game `symptoms/` (stalls) and `playtest.md`, "Unattended runs".
 - A code line that misses the L2 cache costs 1305 cycles from flash and 187 from PSRAM (128 bytes, 360 MHz, 200 MHz PSRAM). With a flat profile and a big engine, look there: CACHE_L2_IBUS0_ACS_NXTLVL_RD_CNT counts the lines. Source: tanmatsu-halflife NOTES, "What code in flash costs". Badge: yes. Belongs: port-game `symptoms/6-slow.md`.
-- FreeRTOS run-time statistics (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, `uxTaskGetSystemState`) give each core's idle time from the IDLE0 and IDLE1 tasks: one heartbeat line showed core 0 at 99 % and core 1 half idle, which a sampling profiler of one task cannot show. Source: tanmatsu-halflife `main/main.c` `task_load_log()`, build 73. Badge: yes. Belongs: port-game `diagnostics.md`.
+- FreeRTOS run-time statistics (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`) give each core's idle time from the IDLE0 and IDLE1 tasks: one heartbeat line showed core 0 at 99 % and core 1 half idle, which a sampling profiler of one task cannot show. Use `vTaskGetInfo(task, &info, pdFALSE, eReady)` for a few tasks by name, not `uxTaskGetSystemState()`: that one scans every task's free stack in a critical section, and a 512 KB stack in PSRAM made the DPI refresh late (9 blinks in 100 s, 0 after the change). Source: tanmatsu-halflife `main/main.c` `task_load_log()`, builds 73 to 77. Badge: yes. Belongs: port-game `diagnostics.md`.
+- To measure a gain of 1 to 2 %, switch the old and the new code in turns within one run (a cvar) and log the time for a fixed number of frames at each switch. Order them 1 0 0 1 1 0 0 1, and leave out the first seconds of a level. Two separate runs differ by up to 10 %. Source: tanmatsu-halflife `tools/badgerun/ab_sound.cfg`, build 76; the idea is from the GTA 3 port. Badge: yes. Belongs: port-game `diagnostics.md`.
+- The half of a Quake-family mixer that can go to another core without locks is the part after the channels: room effect, gain and copy to the ring. The channel loop loads sounds, frees channels and moves mouths. Source: tanmatsu-halflife patch 0060. Badge: yes, 1.7 % standing still. Belongs: port-game `audio.md`.
 - With `CONFIG_PM_ENABLE` and automatic DFS the CPU may run at 40 MHz when idle, but the MIPI DPI panel driver holds `ESP_PM_CPU_FREQ_MAX` as long as the panel exists (ESP-IDF `esp_lcd_panel_dpi.c`), so a Tanmatsu app with the display on always runs at full clock. Badge: no (source only). Belongs: tanmatsu `conventions.md`.
 - The tpk profiler names ROM code "??": `memset` and `memcpy` run from the chip's ROM (0x4fc1xxxx), and the ESP-IDF ROM linker scripts do not list them. Look at the return address to find the caller. Source: tanmatsu-halflife build 72 profile. Badge: yes. Belongs: port-game `diagnostics.md`.

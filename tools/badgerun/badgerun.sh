@@ -11,7 +11,7 @@
 #
 # The app itself goes with the MCP server's appfs_install, the start with
 # app_start. Scripts are the .cfg files next to this one; their saves are
-# named hltest*. Logs and the settings are kept in build/badgerun/.
+# named hlrun*. Logs and the settings are kept in build/badgerun/.
 cd "$(dirname "$0")/../.." || exit 1
 B=badgelink/tools/badgelink.sh
 K=build/badgerun
@@ -45,7 +45,7 @@ post)
     get $H/log.txt $K/$3.log; get $H/engine.log $K/$3.engine.log; get $H/profile.bin $K/$3.bin || rm -f $K/$3.bin
     grep -hE 'HLP|stalled|out of memory|panic|llegible|Host_Error|overflow' $K/$3.log $K/$3.engine.log | tail -30
     del $H/$game/joystick.cfg; del $H/volume.txt; del $H/profile.on; del $H/profile.bin; del $H/nextgame.txt
-    for n in 1 2 3; do del $H/$game/save/hltest$n.sav; del $H/$game/save/hltest$n.bmp; done
+    for n in 1 2 3; do del $H/$game/save/hlrun$n.sav; del $H/$game/save/hlrun$n.bmp; done
     put $H/$game/config.cfg $K/$game.cfg && put $H/game.txt $K/game.txt && rm -f $K/$game.pending
     echo "== saves"; timeout 30 $B fs list $H/$game/save 2>&1 | tail -n +4
     echo "== $H"; timeout 30 $B fs list $H 2>&1 | tail -n +4 ;;
