@@ -36,7 +36,9 @@
 #define DRAM_ATTR
 #endif
 
-#define JOBS 64  // a power of two
+// A power of two. c2a1 has about 270 lists a frame: with 64 the engine's core
+// drew walls because the queue was full, while core 1 had time left.
+#define JOBS 256
 
 typedef struct {
     const espan_t* spans;
@@ -52,7 +54,7 @@ typedef struct {
     uint32_t       busy;  // 1 from the push until the list is drawn
 } span_job_t;
 
-static DRAM_ATTR span_job_t jobs[JOBS];
+static span_job_t           jobs[JOBS];  // 29 KB of PSRAM
 static DRAM_ATTR uint32_t   pushed;   // written by the engine's core only
 static DRAM_ATTR uint32_t   claimed;  // the next job to draw
 static DRAM_ATTR uint32_t   oldest;   // the engine's core: all jobs before it are drawn
