@@ -13,7 +13,9 @@
 #include "voice.h"
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "hl_port.h"
 #include "tpk_audio.h"
 
@@ -75,6 +77,77 @@ void hl_sound_stats(uint32_t* gap_count, uint32_t* gap_ms) {
     *gap_ms    = (uint32_t)((uint64_t)gap_frames * 1000 / HL_SOUND_RATE);
 }
 
+// The second half of the mixing on core 1 (patch 0060): the engine's core
+// mixes the channels of a block, this task does the room effect, the gain and
+// the copy to the ring. One task, so the blocks stay in order.
+#define FINISH_PRIORITY 5  // above hl-blit and hl-spans: 1 to 2 ms a block, and it must not be late
+#define FINISH_STACK    3072
+
+// 0: all of it on the engine's core, to compare the two in one run
+static CVAR_DEFINE_AUTO(s_core1, "1", 0, "tanmatsu: room effect and sound output on the second core");
+static TaskHandle_t      finish_task;
+static QueueHandle_t     finish_work;  // the sets to finish
+static SemaphoreHandle_t sets_free;    // counts them
+
+static void finish_task_entry(void* arg) {
+    (void)arg;
+    for (;;) {
+        int set;
+        if (xQueueReceive(finish_work, &set, portMAX_DELAY) == pdTRUE) {
+            S_FinishPaint(set);
+            xSemaphoreGive(sets_free);
+        }
+    }
+}
+
+static void finish_start(void) {
+    if (finish_task != NULL) {
+        return;
+    }
+    if (finish_work == NULL) {
+        finish_work = xQueueCreate(MIX_SETS, sizeof(int));
+    }
+    if (sets_free == NULL) {
+        sets_free = xSemaphoreCreateCounting(MIX_SETS, MIX_SETS);
+    }
+    if (finish_work == NULL || sets_free == NULL ||
+        xTaskCreatePinnedToCore(finish_task_entry, "hl-sound", FINISH_STACK, NULL, FINISH_PRIORITY, &finish_task, 1) !=
+            pdPASS) {
+        finish_task = NULL;
+        Con_Printf(S_WARN "No memory for the sound task: all mixing on the engine's core\n");
+    }
+}
+
+// Only the engine's task calls these three.
+void S_FinishFreeHook(void) {
+    if (finish_task != NULL) {
+        xSemaphoreTake(sets_free, portMAX_DELAY);
+        xSemaphoreGive(sets_free);
+    }
+}
+
+void S_FinishWaitHook(void) {
+    if (finish_task == NULL) {
+        return;
+    }
+    for (int i = 0; i < MIX_SETS; i++) {
+        xSemaphoreTake(sets_free, portMAX_DELAY);
+    }
+    for (int i = 0; i < MIX_SETS; i++) {
+        xSemaphoreGive(sets_free);
+    }
+}
+
+void S_FinishHook(int set) {
+    if (finish_task == NULL || !s_core1.value) {
+        S_FinishWaitHook();
+        S_FinishPaint(set);
+        return;
+    }
+    xSemaphoreTake(sets_free, portMAX_DELAY);
+    xQueueSend(finish_work, &set, portMAX_DELAY);
+}
+
 qboolean SNDDMA_Init(void) {
     if (lock == NULL) {
         lock = xSemaphoreCreateRecursiveMutex();
@@ -101,6 +174,12 @@ qboolean SNDDMA_Init(void) {
         }
         started = true;
     }
+    static bool registered;
+    if (!registered) {
+        Cvar_RegisterVariable(&s_core1);
+        registered = true;
+    }
+    finish_start();
     Con_Printf("Tanmatsu audio: %d Hz, %d frames ahead\n", HL_SOUND_RATE, RING_FRAMES);
     snd.initialized  = true;
     snd.backend_name = "Tanmatsu";
@@ -124,6 +203,7 @@ void SNDDMA_Submit(void) {
 
 void SNDDMA_Shutdown(void) {
     Con_Printf("Shutting down audio.\n");
+    S_FinishWaitHook();  // before the ring goes
     snd.initialized = false;
     if (lock) {
         xSemaphoreTakeRecursive(lock, portMAX_DELAY);

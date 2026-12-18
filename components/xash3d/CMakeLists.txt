@@ -80,6 +80,8 @@ set(xash_defines
     XASH_SAVE_IN_SURFCACHE=1
     # No 32 KB memset for each packet (patch 0059).
     XASH_NETCHAN_TAIL_CLEAR=1
+    # The second half of the sound mixing on core 1 (patch 0060, hl_sound.c).
+    XASH_SOUND_FINISH_HOOK=1
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
     # One block for every save and level change. The biggest save of all 229

@@ -258,6 +258,8 @@ engine MSG_WriteClientData
 engine SV_ClientFromEdict
 engine CL_EntitySetRemapColors
 engine SX_RoomFX
+engine S_FinishPaint
+engine SX_ProcessRoomFX
 engine QuaternionSlerp
 engine S_ExtraUpdate
 engine CL_InterpolateModel

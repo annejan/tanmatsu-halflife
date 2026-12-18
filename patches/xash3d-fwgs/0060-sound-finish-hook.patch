@@ -1,0 +1,257 @@
+Second half of the sound mixing on another core
+
+S_PaintChannels mixes a block of every channel, then does the room effect
+(s_dsp.c), the gain and the copy to the DMA buffer. With
+XASH_SOUND_FINISH_HOOK the port may run that second half (S_FinishPaint) on
+another core: it needs the mixed block and the effect's own state only, not
+the channels, the sounds or the game. A second set of mixing buffers lets the
+engine mix the next block meanwhile (16 KB).
+
+The engine waits for the blocks still to be finished before the room effect's
+settings change, before the sound is cleared or shut down, and when the codec
+has nearly run dry.
+
+The samples are the same as before: tools/mixtest/finishtest.sh.
+
+--- a/engine/client/sound/s_dsp.c
++++ b/engine/client/sound/s_dsp.c
+@@ -277,6 +277,9 @@
+ */
+ void SX_Free( void )
+ {
++#if XASH_SOUND_FINISH_HOOK
++	S_FinishWaitHook();
++#endif
+ 	DLY_Free( &monodly );
+ 	DLY_Free( &reverbdly[0] );
+ 	DLY_Free( &reverbdly[1] );
+@@ -843,6 +846,53 @@
+ 	ClearBits( sxste_delay.flags, FCVAR_CHANGED );
+ }
+ 
++#if XASH_SOUND_FINISH_HOOK
++// will SX_CheckPresets touch what SX_ProcessRoomFX uses?
++static qboolean SX_PresetsChange( void )
++{
++	int room = cl.local.waterlevel > 2 ? roomwater_type.value : room_type.value;
++
++	room = bound( 0, room, MAX_ROOM_TYPES );
++
++	if( room != room_typeprev || FBitSet( dsp_coeff_table.flags | hisound.flags, FCVAR_CHANGED ))
++		return true;
++
++	if( room == 0 )
++		return false;
++
++	if( FBitSet( sxrvb_size.flags | sxdly_delay.flags | sxste_delay.flags, FCVAR_CHANGED ))
++		return true;
++
++	// the settings that SX_CheckPresets copies every time
++	return reverbdly[0].lp != (int)sxrvb_lp.value || reverbdly[0].delayfeedback != (int)(255 * sxrvb_feedback.value )
++		|| monodly.lp != (int)sxdly_lp.value || monodly.delayfeedback != (int)(255 * sxdly_feedback.value );
++}
++
++// The engine's thread, before a block is handed over: new settings wait for
++// the blocks that still use the old ones. False: no room effect.
++qboolean SX_PrepareRoomFX( void )
++{
++	if( room_off.value )
++		return false;
++
++	if( SX_PresetsChange( ))
++	{
++		S_FinishWaitHook();
++		SX_CheckPresets();
++	}
++
++	return true;
++}
++
++void SX_ProcessRoomFX( portable_samplepair_t *paint, int num_samples )
++{
++	RVB_DoAMod( paint, num_samples );
++	RVB_DoReverb( paint, num_samples );
++	DLY_DoDelay( paint, num_samples );
++	DLY_DoStereoDelay( paint, num_samples );
++}
++#endif
++
+ /*
+ ===========
+ SX_RoomFX
+@@ -855,6 +905,9 @@
+ 	if( room_off.value || !num_samples )
+ 		return;
+ 
++#if XASH_SOUND_FINISH_HOOK
++	S_FinishWaitHook(); // only dsp_profile comes here
++#endif
+ 	SX_CheckPresets();
+ 
+ 	RVB_DoAMod( paint, num_samples );
+--- a/engine/client/sound/s_main.c
++++ b/engine/client/sound/s_main.c
+@@ -1435,6 +1435,9 @@
+ */
+ static void S_ClearBuffer( void )
+ {
++#if XASH_SOUND_FINISH_HOOK
++	S_FinishWaitHook(); // it would write old sound after the clearing
++#endif
+ 	S_ClearRawChannels();
+ 
+ 	SNDDMA_BeginPainting ();
+@@ -1565,7 +1568,17 @@
+ 	if( clgame.soundFuncs.pfnS_PaintChannels )
+ 		clgame.soundFuncs.pfnS_PaintChannels( endtime );
+ 	else
++	{
++#if XASH_SOUND_FINISH_HOOK
++		// nearly run dry: the new sound must be there when the lock goes
++		const qboolean late = (int)( snd.paintedtime - snd.soundtime ) < PAINTBUFFER_SIZE;
++#endif
+ 		S_PaintChannels( endtime );
++#if XASH_SOUND_FINISH_HOOK
++		if( late )
++			S_FinishWaitHook();
++#endif
++	}
+ 
+ 	SNDDMA_Submit();
+ }
+--- a/engine/client/sound/s_mix.c
++++ b/engine/client/sound/s_mix.c
+@@ -17,7 +17,20 @@
+ #include "sound.h"
+ #include "client.h"
+ 
++#if XASH_SOUND_FINISH_HOOK
++static struct
++{
++	portable_samplepair_t room[(PAINTBUFFER_SIZE+1)], paint[(PAINTBUFFER_SIZE+1)];
++	int      start, end; // painted time
++	int      gain;
++	qboolean fx, mix_room;
++} mixsets[MIX_SETS];
++static int mixset; // the one that the engine's thread mixes in
++#define roombuffer  ( mixsets[mixset].room )
++#define paintbuffer ( mixsets[mixset].paint )
++#else
+ static portable_samplepair_t roombuffer[(PAINTBUFFER_SIZE+1)], paintbuffer[(PAINTBUFFER_SIZE+1)];
++#endif
+ 
+ #define S_MakeMixMono( x ) \
+ 	static void S_MixMono ## x( portable_samplepair_t *pbuf, const int *volume, const void *buf, int num_samples ) \
+@@ -522,11 +535,22 @@
+ 	}
+ }
+ 
++#if XASH_SOUND_FINISH_HOOK
++// No lock: the caller may hold it while it waits for this. The samples go
++// ahead of the play position, and S_FinishWaitHook comes before snd.buffer
++// is cleared or freed.
++#define SNDDMA_BeginPainting()
++#define SNDDMA_Submit()
++static void S_TransferPaintBuffer( const portable_samplepair_t *src, int lpaintedtime, int endtime )
++#else
+ static void S_TransferPaintBuffer( const portable_samplepair_t *src, int endtime )
++#endif
+ {
+ 	const int *snd_p = (const int *)src;
+ 	const int sampleMask = ((snd.samples >> 1) - 1);
++#if !XASH_SOUND_FINISH_HOOK
+ 	int lpaintedtime = snd.paintedtime;
++#endif
+ 
+ 	SNDDMA_BeginPainting ();
+ 
+@@ -553,6 +577,23 @@
+ 	SNDDMA_Submit();
+ }
+ 
++#if XASH_SOUND_FINISH_HOOK
++// The second half of S_PaintChannels, on any thread, one at a time, in order
++void S_FinishPaint( int set )
++{
++	portable_samplepair_t *room = mixsets[set].room, *paint = mixsets[set].paint;
++	const int start = mixsets[set].start, end = mixsets[set].end;
++
++	if( mixsets[set].fx )
++		SX_ProcessRoomFX( room, end - start );
++
++	if( mixsets[set].mix_room )
++		S_MixBufferWithGain( paint, room, end - start, mixsets[set].gain );
++
++	S_TransferPaintBuffer( paint, start, end );
++}
++#endif
++
+ void S_ClearBuffers( int num_samples )
+ {
+ 	const size_t num_bytes = ( num_samples + 1 ) * sizeof( portable_samplepair_t );
+@@ -574,12 +615,25 @@
+ 
+ 		const int num_samples = end - snd.paintedtime;
+ 
++#if XASH_SOUND_FINISH_HOOK
++		S_FinishFreeHook();
++#endif
+ 		S_ClearBuffers( num_samples );
+ 
+ 		int room_channels = S_MixNormalChannelsToRoombuffer( roombuffer, end );
+ 
+ 		room_channels += S_MixRawChannels( end );
+ 
++#if XASH_SOUND_FINISH_HOOK
++		mixsets[mixset].fx = cls.key_dest != key_menu && SX_PrepareRoomFX();
++		mixsets[mixset].mix_room = room_channels > 0 || cls.key_dest != key_menu;
++		mixsets[mixset].gain = gain;
++		mixsets[mixset].start = snd.paintedtime;
++		mixsets[mixset].end = end;
++
++		S_FinishHook( mixset );
++		mixset = ( mixset + 1 ) % MIX_SETS;
++#else
+ 		// now process DSP and mix result into paintbuffer
+ 		if( cls.key_dest != key_menu )
+ 			SX_RoomFX( roombuffer, num_samples );
+@@ -589,6 +643,7 @@
+ 
+ 		// transfer out according to DMA format
+ 		S_TransferPaintBuffer( paintbuffer, end );
++#endif
+ 		snd.paintedtime = end;
+ 	}
+ }
+--- a/engine/client/sound.h
++++ b/engine/client/sound.h
+@@ -73,6 +73,18 @@
+ //
+ void S_ClearBuffers( int num_samples );
+ void S_PaintChannels( int endtime );
++#if XASH_SOUND_FINISH_HOOK
++// tanmatsu: the channels are mixed here; the room effect, the gain and the
++// copy to the DMA buffer (S_FinishPaint) may run on another core. Two sets of
++// mixing buffers: the port's S_FinishHook runs S_FinishPaint( set ) later, in
++// order, or at once. S_FinishFreeHook returns when a set is free to mix in,
++// S_FinishWaitHook when nothing is left to finish.
++#define MIX_SETS 2
++void S_FinishPaint( int set );
++void S_FinishHook( int set );
++void S_FinishFreeHook( void );
++void S_FinishWaitHook( void );
++#endif
+ 
+ // s_load.c
+ static inline qboolean S_TestSoundChar( const char *pch, char c )
+@@ -97,6 +109,10 @@
+ void SX_Init( void );
+ void SX_Free( void );
+ void SX_RoomFX( portable_samplepair_t *paint, int num_samples );
++#if XASH_SOUND_FINISH_HOOK
++qboolean SX_PrepareRoomFX( void );
++void SX_ProcessRoomFX( portable_samplepair_t *paint, int num_samples );
++#endif
+ void SX_ClearState( void );
+ 
+ qboolean S_Init( void );

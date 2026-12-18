@@ -18,6 +18,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -31,6 +32,21 @@ void Platform_Minimize_f(void) {}
 
 void GL_SwapBuffers(void) {}
 
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+// hl_mark <name> (debug builds): the frames and the time since the last mark,
+// to compare two settings in turns within one unattended run (tools/badgerun).
+static void mark_f(void) {
+    static unsigned last_frames;
+    static int64_t  last_us;
+    const int64_t   now    = esp_timer_get_time();
+    const unsigned  frames = host.framecount - last_frames;
+    ESP_LOGI("halflife", "MARK %s: %u frames, %u ms", Cmd_Argc() > 1 ? Cmd_Argv(1) : "", frames,
+             (unsigned)((now - last_us) / 1000));
+    last_frames = host.framecount;
+    last_us     = now;
+}
+#endif
+
 qboolean R_Init_Video(ref_graphic_apis_t type) {
     if (type != REF_SOFTWARE) {
         return false;
@@ -39,6 +55,13 @@ qboolean R_Init_Video(ref_graphic_apis_t type) {
         return false;
     }
     host.renderinfo_changed = false;
+#if !CONFIG_LOG_DEFAULT_LEVEL_NONE
+    static bool added;
+    if (!added) {
+        Cmd_AddCommand("hl_mark", mark_f, "tanmatsu: log the frames and the time since the last mark");
+        added = true;
+    }
+#endif
     return true;
 }
 
