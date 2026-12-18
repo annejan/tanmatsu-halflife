@@ -1377,7 +1377,9 @@ Measurements only; the game is not changed. Debug builds only.
 - Build 80 on the badge (SMALL=1), unattended: `c2a1` with three saves and
   loads, `c1a0`; `of1a1` with a save and load, `of4a3`; `ba_yard1` with a save
   and load, `ba_canal1`. Clean quits, 0 late refreshes, the player's saves
-  unchanged. The release build of 80 compiles; it has not run on the badge.
+  unchanged. The release build of 80 (crc32 0xef56b391)
+  passes the same three runs and stays on the badge, with its copy on the card;
+  nobody has played it by hand yet.
 - Thinnest: level heap 29 KB in `of4a3` (its size is fixed and did not
   change), main heap 328 KB free in `of1a1`. The patch takes 37 KB of PSRAM:
   the wall queue 29 KB, a row buffer 8 KB.
