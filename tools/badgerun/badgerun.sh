@@ -24,6 +24,7 @@ put() { # badge file, host file: upload, read back, compare
     timeout 180 $B fs upload "$1" "$2" >/dev/null 2>&1
     if get "$1" $K/check && cmp -s $K/check "$2"; then echo "ok   $1"; else echo "FAIL $1"; return 1; fi
 }
+saves() { timeout 30 $B fs list "$H/$1/save" 2>/dev/null | sed -nE 's/^file \| ([^ ]+) *$/\1/p'; }
 del() { timeout 30 $B fs delete "$1" >/dev/null 2>&1; }
 
 case "$1" in
@@ -35,6 +36,12 @@ prep)
         echo "The settings of an earlier run were not put back: run 'post $game <tag>' first"; exit 1
     fi
     get $H/$game/config.cfg $K/$game.cfg && get $H/game.txt $K/game.txt || { echo "could not keep the settings"; exit 1; }
+    if saves $game | grep -q '^hlrun'; then echo "There are hlrun* saves on the card already"; exit 1; fi
+    rm -rf "$K/saves-$game"; mkdir -p "$K/saves-$game"
+    for f in $(saves $game); do
+        get "$H/$game/save/$f" "$K/saves-$game/$f" || { echo "could not keep the save $f"; exit 1; }
+    done
+    echo "kept $(ls "$K/saves-$game" | wc -l) save files"
     touch $K/$game.pending
     echo "$game" > $K/nextgame.txt; echo 15 > $K/volume.txt; echo 1 > $K/profile.on
     put $H/$game/joystick.cfg "$3" && put $H/volume.txt $K/volume.txt || exit 1
@@ -47,6 +54,9 @@ post)
     del $H/$game/joystick.cfg; del $H/volume.txt; del $H/profile.on; del $H/profile.bin; del $H/nextgame.txt
     for n in 1 2 3; do del $H/$game/save/hlrun$n.sav; del $H/$game/save/hlrun$n.bmp; done
     put $H/$game/config.cfg $K/$game.cfg && put $H/game.txt $K/game.txt && rm -f $K/$game.pending
+    for f in $(ls "$K/saves-$game"); do  # only reported: the copy stays in build/badgerun
+        get "$H/$game/save/$f" $K/check && cmp -s $K/check "$K/saves-$game/$f" || echo "CHANGED save $f"
+    done
     echo "== saves"; timeout 30 $B fs list $H/$game/save 2>&1 | tail -n +4
     echo "== $H"; timeout 30 $B fs list $H 2>&1 | tail -n +4 ;;
 *) sed -n '5,15p' "$0"; exit 1 ;;

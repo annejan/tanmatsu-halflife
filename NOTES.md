@@ -1322,15 +1322,22 @@ Measurements only; the game is not changed. Debug builds only.
   for the run time of eight tasks by name, without the stack: 0 late refreshes
   in 95 s.
 - Build 77 on the badge, unattended: `c2a1`, shoot, save and load three times,
-  then `c1a0`, clean quit. With patch 0059. Opposing Force and Blue Shift have
-  not run with builds 75 to 77.
+  then `c1a0`, clean quit. With patch 0059.
+- The release build of 77 on the badge, unattended, one save and load and a
+  second map each: Opposing Force (`of1a1`, `of4a3`) and Blue Shift
+  (`ba_yard1`, `ba_canal1`). Both ran to the end and left for the launcher.
+  The release build has no heartbeat, so this says nothing about speed or
+  sound gaps. Half-Life itself ran with the debug build only.
+- The debug build needs 29 pages of AppFS, the release build 27. With Unreal
+  at 2851K there is room for 28.
 - `hl_mark <name>` (debug builds) logs the frames and the time since the last
   mark: two settings in turns within one run show a difference of 2 %, which
   two runs do not.
 - The scripts for unattended runs are in `tools/badgerun`, the logs in
   `build/badgerun`. A reboot on 2026-12-18 removed the ones in /tmp.
   `hltest2.sav`, a test save of build 34, was deleted from the card with this
-  run's own saves; the new scripts name theirs `hlrun*`.
+  run's own saves. The scripts now name theirs `hlrun*`, copy the game's saves
+  to `build/badgerun/saves-<game>` before a run and report any that changed.
 
 ## Lessons for the skill
 
