@@ -78,6 +78,8 @@ set(xash_defines
     XASH_MEM_DROP_SOUNDS=1
     # No room for the buffer of a save: the surface cache lends it (patch 0058).
     XASH_SAVE_IN_SURFCACHE=1
+    # No 32 KB memset for each packet (patch 0059).
+    XASH_NETCHAN_TAIL_CLEAR=1
     # One level's save state in one block: 4 MB (upstream) did not fit at
     # the first level change (build 8). c2a1 needs 131 KB.
     # One block for every save and level change. The biggest save of all 229

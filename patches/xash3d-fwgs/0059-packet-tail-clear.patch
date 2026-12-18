@@ -1,0 +1,49 @@
+Clear only the last byte of a packet, not the whole send buffer
+
+Netchan_TransmitBits cleared its whole buffer (NET_MAX_MESSAGE, 32 KB with
+XASH_LOW_MEMORY) for every packet, client and server: 1 % of the engine's
+core in c2a1 (build 72 profile, memset in the chip's ROM). The bit writer
+(MSG_WriteUBitLong) reads a word, replaces only the bits it writes and keeps
+the others, so the packet's bits do not depend on what the buffer held. The
+spare bits after the last one, in the last byte, are cleared. Upstream does
+not keep them zero either: a value wider than its field, or the last part of
+MSG_WriteBits, leaves its high bits there.
+
+PC check: 200,000 packets of random writes, into a zeroed buffer and into a
+buffer of 0xFF bytes: every packet bit the same. XASH_NETCHAN_TAIL_CLEAR turns
+it on.
+
+An overflowing packet (MSG_Overflow) sends what the buffer holds after the
+last good write, as before, but that is no longer zeros.
+
+--- a/engine/common/net_chan.c
++++ b/engine/common/net_chan.c
+@@ -1677,8 +1677,16 @@
+ 		}
+ 	}
+ 
++#if XASH_NETCHAN_TAIL_CLEAR
++	// tanmatsu: no 32 KB memset for each packet (1 % of the engine's core in
++	// play). Every write keeps the bits around the ones it writes, so the
++	// bits in the packet are the same; only those after its last bit, in its
++	// last byte, are cleared below.
++	MSG_Init( &send, "NetSend", send_buf, sizeof( send_buf ));
++#else
+ 	memset( send_buf, 0, sizeof( send_buf ));
+ 	MSG_Init( &send, "NetSend", send_buf, sizeof( send_buf ));
++#endif
+ 
+ 	// prepare the packet header
+ 	uint w1 = chan->outgoing_sequence | (((uint)send_reliable ) << 31);
+@@ -1773,6 +1781,11 @@
+ 		}
+ 	}
+ 
++#if XASH_NETCHAN_TAIL_CLEAR
++	if( MSG_GetNumBitsWritten( &send ) & 7 )
++		send_buf[MSG_GetNumBitsWritten( &send ) >> 3] &= (byte)(( 1u << ( MSG_GetNumBitsWritten( &send ) & 7 )) - 1 );
++#endif
++
+ 	uint statId = chan->flow[FLOW_OUTGOING].current & MASK_LATENT;
+ 	chan->flow[FLOW_OUTGOING].stats[statId].size = MSG_GetNumBytesWritten( &send ) + UDP_HEADER_SIZE;
+ 	chan->flow[FLOW_OUTGOING].stats[statId].time = host.realtime;
