@@ -1273,6 +1273,8 @@ Measurements only; the game is not changed. Debug builds only.
 - Read in the source, not tried: not waiting at the end of the wall pass would
   gain little. After `R_EdgeDrawing` only a sound update and the set-up of the
   first model come before something writes pixels or reads the depth buffer.
+  Disproved by build 78: with the models' triangles in a queue of their own it
+  gains about 5 %.
 - So more speed needs work that is not drawing on core 1. The candidate is
   sound mixing (3.8 %). The server and the game code (about 20 %) share too
   many globals with the client to move safely.
@@ -1380,6 +1382,9 @@ Measurements only; the game is not changed. Debug builds only.
   unchanged. The release build of 80 (crc32 0xef56b391)
   passes the same three runs and stays on the badge, with its copy on the card;
   nobody has played it by hand yet.
+- The human watched the release build play by itself for six minutes
+  (`tools/badgerun/show_*.cfg`, 2026-12-19: tram rides, the Osprey, fights,
+  Xen, the end of Blue Shift): "it looked great".
 - Thinnest: level heap 29 KB in `of4a3` (its size is fixed and did not
   change), main heap 328 KB free in `of1a1`. The patch takes 37 KB of PSRAM:
   the wall queue 29 KB, a row buffer 8 KB.
