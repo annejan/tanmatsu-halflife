@@ -1389,6 +1389,14 @@ Measurements only; the game is not changed. Debug builds only.
   change), main heap 328 KB free in `of1a1`. The patch takes 37 KB of PSRAM:
   the wall queue 29 KB, a row buffer 8 KB.
 
+### Release 0.1.5 (2026-12-19)
+
+- Tag v0.1.5, CI release, build 80's code, at the human's word. App repository
+  pull request #328 (revision 6).
+- The CI files (`halflife.bin` crc32 0x4da26786) on the badge, unattended: the
+  three `save_*.cfg` runs pass, clean quits, the player's saves unchanged. They
+  stay on the badge, in AppFS and in `/sd/apps/com.annejan.halflife`.
+
 ## Lessons for the skill
 
 - Code in flash is slow when the instruction cache is too small for the frame:
